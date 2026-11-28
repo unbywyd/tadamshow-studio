@@ -31,6 +31,8 @@ class Part:
 	var parent: Part              # null for the root
 	var node: Node2D              # origin = the joint with the parent
 	var sprite: Sprite2D
+	var h3d = null               # a real 3D hand in place of the drawn glove (TADAM_HANDS_3D=1, trial)
+	var over: Sprite2D            # a glove: the hand below its cuff, drawn OVER the sleeve (the cuff stays under it)
 	var pivot: Vector2            # that joint in sheet coords (joint.at; origin for the root)
 	var rest: Vector2             # that joint in puppet space in the rest pose
 	var z := 0
@@ -132,9 +134,13 @@ var wrong_total := 0             # steps any held limb spent with its middle joi
 var wrong_longest := 0           # the longest such run
 
 var _idle_mix := 0.0
+var _fist_last: Dictionary = {}        # "hand_r:fist_side" -> the drawing the turning rule chose last
 var _fist_turns: Dictionary = {}       # hand -> its drawing ("fist" / "fist_side"): turns to the fingers' side once the forearm comes up
 const FIST_UP := 0.35                  # a forearm this high (its sine up) shows the fist from the fingers, thumb over them...
 const FIST_OUT := -0.85                # ...and so does one held out from the body, from this low (not across the body)
+const CUFF_BAND := 0.42                # a glove's cuff band: this share of its width down from where it joins
+const GLOVE_OVER_SLEEVE := false         # (27.11 trial, the owner: the whole glove over the sleeve, its round cuff seen, nothing hidden)
+const HANG_SET := 0.3                 # a set's own hanging hand ("hang") shows from this low: hanging, on the hips (the owner, 28.11)
 const HANG_EDGE := 0.8               # a forearm this far down (its sine) shows the hand edge on
 var _skin_held: Dictionary = {}  # part name -> true: its drawing was chosen by hand, not by the automatic rule
 var _rivets: Array[Node2D] = []
@@ -482,6 +488,9 @@ func _finish_part(p: Part, pin := true) -> Part:
 ## hand's helper points follow the gloves: "grip" from the fist (that is what holds), "tip" from the open hand.
 ## which set (a folder in engine/hands): scene "gloves": "piying_red" ("glove" = the black leather ones)
 static var glove_set := "glove"
+## REAL 3D HANDS instead of the drawn gloves (28.11; hand3d.gd, the open WebXR hand model); TADAM_HANDS_3D=0 turns them off
+static var hands_3d := OS.get_environment("TADAM_HANDS_3D") != "0"   # (28.11: the default - the owner: «лучшее что мы пробовали»)
+const HAND3D := preload("res://hand3d.gd")
 static var _gloves: Dictionary = {}
 ## PINS on the joints: "dot" = a small drawn disc (rivet_radius); "peg" = the shared wooden peg (engine/hands/peg.png)
 ## on every bend but the neck (the head sits on its stick) and the wrists (the glove goes into the sleeve)
@@ -497,6 +506,9 @@ const PEG_SKIP := ["head", "hand_l", "hand_r"]
 static var _peg: Texture2D = null
 static var _glove_meta: Dictionary = {}
 const GLOVE_FIT := 0.78           # the cuff's width: this share of the sleeve's at the wrist
+const GLOVE_CENTRE := true          # a glove hangs from the middle of its sleeve's end (not the painted hand's place)
+const HAND_OF_FOREARM := 1.05    # a 3D hand at most this long for its forearm (model metres vs puppet px, set by eye 28.11: the stout chief -17%, the lean detective -7%)
+const GLOVE_SIZE := 0.85           # every glove this much smaller than the sleeve rule gives (the soft set's fat cuff)
 const GLOVE_LEN := 1.75           # the glove's length (wrist to fingertips): at most this many sleeve widths
 
 
@@ -522,7 +534,79 @@ func _width_at_wrist(p: Part) -> float:
 	return float(hi - lo + 1)
 
 
+## A real 3D hand on the wrist (hand3d.gd): sized by the sleeve like the gloves, hung from the middle of the sleeve's
+## end, under the forearm; every look is a pose of the same model (no drawings).
+func _hand_3d(p: Part, part_name: String) -> bool:
+	var sleeve := _width_at_wrist(p)
+	if sleeve <= 4.0:
+		sleeve = 40.0
+	if GLOVE_CENTRE:
+		var dx := _sleeve_middle_dx(p)
+		p.home.x += dx
+		p.node.position.x += dx
+	var k: float = GLOVE_FIT * sleeve / (HAND3D.WRIST_W * HAND3D.PPM) * GLOVE_SIZE
+	# and never longer than HAND_OF_FOREARM of the forearm (the owner, 28.11: a short stout hero with wide sleeves
+	# got long fingers down to his knees)
+	var fore: float = (p.node.position as Vector2).length()
+	if p.parent != null and fore > 1.0:
+		var k_len: float = HAND_OF_FOREARM * fore / (0.18 * HAND3D.PPM)
+		if OS.get_environment("TADAM_HAND_DEBUG") == "1":
+			print("HAND3D %s sleeve k=%.3f length k=%.3f fore=%.0f" % [part_name, k, k_len, fore])
+		k = minf(k, k_len)
+	# hand_r is on the right of the picture: the hero's LEFT hand (it faces us)
+	var h = HAND3D.new(part_name.ends_with("_r"), k)
+	p.node.add_child(h)
+	p.h3d = h
+	if p.parent != null:
+		p.z = p.parent.z - 1
+		p.sprite.z_index = p.z
+	var tex: Texture2D = h.texture()
+	var pos: Vector2 = -h.wrist_px()
+	p.skins.clear()
+	for look: String in HAND3D.POSES:
+		p.skins[look] = {"texture": tex, "position": pos}
+	p.skin = ""
+	p.sprite.texture = tex
+	p.sprite.position = pos
+	# the helper points: what holds (the middle of the palm) and the fingertips
+	var palm_y: float = 0.09 * HAND3D.PPM * k
+	var tip_y: float = 0.18 * HAND3D.PPM * k
+	# the hand's own box and weight, about the wrist (the picture is a square around the wrist, room for a hand
+	# turned any way: its middle is the wrist, and the dots, the swing and the floor took the wrist for the hand)
+	p.painted = Rect2(Vector2(-0.09, -0.016) * HAND3D.PPM * k, Vector2(0.18, 0.22) * HAND3D.PPM * k)
+	p.center = Vector2(0.0, palm_y)
+	rig["parts"][part_name]["grip"] = [p.pivot.x, p.pivot.y + palm_y]
+	rig["parts"][part_name]["tip"] = [p.pivot.x, p.pivot.y + tip_y]
+	return true
+
+
+## How far the middle of the sleeve, just above the wrist, is from the wrist across the forearm (sheet px, + to the
+## right of the forearm's image); 0 when it cannot be measured. A glove hangs from the MIDDLE of the sleeve's end,
+## not from where the painted hand was (often its inner edge: the owner, 28.11 - «руки заткнуты за пояс»).
+func _sleeve_middle_dx(p: Part) -> float:
+	if p.parent == null or p.parent.sprite.texture == null:
+		return 0.0
+	var im: Image = p.parent.sprite.texture.get_image()
+	if im == null:
+		return 0.0
+	var r: float = float(rig["parts"][p.name]["joint"].get("radius", 20.0))
+	var w: Vector2 = p.node.position - p.parent.sprite.position - Vector2(0.0, 0.6 * r)
+	var y := clampi(int(w.y), 0, im.get_height() - 1)
+	var x0 := clampi(int(w.x), 0, im.get_width() - 1)
+	if im.get_pixel(x0, y).a < 0.5:
+		return 0.0
+	var lo := x0
+	while lo > 0 and im.get_pixel(lo - 1, y).a >= 0.5:
+		lo -= 1
+	var hi := x0
+	while hi < im.get_width() - 1 and im.get_pixel(hi + 1, y).a >= 0.5:
+		hi += 1
+	return (float(lo + hi) * 0.5) - float(x0)
+
+
 func _glove_hand(p: Part, def: Dictionary, own: Image, part_name: String) -> bool:
+	if hands_3d:
+		return _hand_3d(p, part_name)
 	if _gloves.is_empty():
 		var meta: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://hands".path_join(glove_set).path_join("hands.json")))
 		if not (meta is Dictionary):
@@ -542,12 +626,18 @@ func _glove_hand(p: Part, def: Dictionary, own: Image, part_name: String) -> boo
 	var k: float = maxf(own_len, 10.0) / maxf((back["tip"] as Vector2).y - (back["at"] as Vector2).y, 1.0)
 	# better: the cuff as wide as the sleeve (or the bare arm) at the wrist, so that it goes INTO it
 	var sleeve := _width_at_wrist(p)
+	if sleeve > 4.0 and GLOVE_CENTRE:
+		var dx := _sleeve_middle_dx(p)
+		p.home.x += dx
+		p.node.position.x += dx
 	if sleeve > 4.0:
 		k = GLOVE_FIT * sleeve / float(_glove_meta["back"]["cuff"])
 		# ...but never longer than GLOVE_LEN sleeve widths, wrist to fingertips: a set drawn with long fingers is made
 		# smaller as a whole (the cuff then goes deeper into the sleeve) - long hands read as a monkey's
 		var glove_len: float = (back["tip"] as Vector2).y - (back["at"] as Vector2).y
 		k = minf(k, GLOVE_LEN * sleeve / maxf(glove_len, 1.0))
+	# the set's own size on every hero (the soft gloves read big: the owner, 27.11)
+	k *= GLOVE_SIZE
 	# the sleeve comes down OVER the cuff: the hand under its forearm (still over the body)
 	if p.parent != null:
 		p.z = p.parent.z - 1
@@ -563,12 +653,29 @@ func _glove_hand(p: Part, def: Dictionary, own: Image, part_name: String) -> boo
 		if mirror:
 			im.flip_x()
 			at.x = float((g["image"] as Image).get_width()) - at.x
+		# the cuff goes into the sleeve, the hand stays in front of it: a sleeve's end never cuts a thumb or a finger
+		# (the hand bent in the wrist swings past the sleeve's edge). Split under the cuff's band.
+		var cut_y: int = 1 if GLOVE_OVER_SLEEVE else clampi(int((at.y + CUFF_BAND * float(_glove_meta[look].get("cuff", 160.0))) * kl), 1, im.get_height() - 1)
+		var low := im.duplicate() as Image
+		low.fill_rect(Rect2i(0, 0, im.get_width(), cut_y), Color(0, 0, 0, 0))
+		im.fill_rect(Rect2i(0, cut_y, im.get_width(), im.get_height() - cut_y), Color(0, 0, 0, 0))
 		im.generate_mipmaps()
+		low.generate_mipmaps()
 		var skin := "" if look == "back" else look
-		p.skins[skin] = {"texture": ImageTexture.create_from_image(im), "position": -at * kl}
+		p.skins[skin] = {"texture": ImageTexture.create_from_image(im), "over": ImageTexture.create_from_image(low), "position": -at * kl}
 		if look == "back":
 			p.sprite.texture = p.skins[""]["texture"]
 			p.sprite.position = p.skins[""]["position"]
+			if p.over == null:
+				p.over = Sprite2D.new()
+				p.over.name = "over"
+				p.over.centered = false
+				p.over.texture_filter = p.sprite.texture_filter
+				p.over.self_modulate = p.sprite.self_modulate
+				p.node.add_child(p.over)
+			p.over.z_index = p.parent.z + 1 if p.parent != null else p.z + 1
+			p.over.texture = p.skins[""]["over"]
+			p.over.position = p.sprite.position
 			var u := im.get_used_rect()
 			p.painted = Rect2(p.sprite.position + Vector2(u.position), u.size)
 			p.center = p.sprite.position + _paint_center(im)
@@ -946,6 +1053,9 @@ func step() -> void:
 	for i in range(1, order.size()):
 		_step_part(order[i], sway)
 	_auto_skins()
+	for hp: Part in parts.values():
+		if hp.h3d != null:
+			hp.h3d.set_screen_rot(hp.node.global_rotation)
 	for p: Part in _framed:
 		p.ftime += DT * p.fspeed
 		_show_frame(p)
@@ -1040,13 +1150,21 @@ func set_skin(part: String, variant: String, hold := true) -> void:
 		else:
 			_fist_turns.erase(part)
 	_show_skin(p, variant)
+	_turn_one(part)          # (a turning fist turns at once, before the frame is drawn: not the pose's side for a frame)
 
 
 func _show_skin(p: Part, variant: String) -> void:
 	if p.skin != variant:
 		p.skin = variant
+		if p.h3d != null:
+			# the pinky edge is the hand SEEN FROM BEHIND (palm to the thigh); seen from the front it is a hand turned
+			# inside out (the owner, 28.11): there the thumb edge
+			var v3: String = "edge" if variant == "edge_back" and rig.get("view", "front") != "back" else variant
+			p.h3d.set_pose(v3)
 		p.sprite.texture = p.skins[variant]["texture"]
 		p.sprite.position = p.skins[variant]["position"]
+		if p.over != null:
+			p.over.texture = p.skins[variant].get("over", null)
 		_apply_squeeze(p)
 
 
@@ -1070,6 +1188,9 @@ func set_squeeze(part: String, k: float) -> void:
 func _apply_squeeze(p: Part) -> void:
 	p.sprite.scale.x = p.squeeze
 	p.sprite.position.x = (p.skins[p.skin]["position"] as Vector2).x * p.squeeze
+	if p.over != null:
+		p.over.scale.x = p.squeeze
+		p.over.position = Vector2(p.sprite.position.x, (p.skins[p.skin]["position"] as Vector2).y)
 
 
 ## The drawing of a hand holding something: the fist seen from the thumb, round the handle (a set without it:
@@ -1081,25 +1202,64 @@ func grip_skin(part: String) -> String:
 
 ## Which fist drawing a fist of `base` shows with its forearm `fup` high (sine up), `out` from the body or not; the
 ## borders lean toward what is shown now (`cur`), so it does not flicker.
-static func _fist_want(base: String, fup: float, out: bool, cur: String) -> String:
+static func _fist_want(base: String, fup: float, out: bool, cur: String, high := true) -> String:
 	var up: bool = fup > (FIST_UP - 0.12 if cur == "fist_palm" else FIST_UP)
 	var outward: bool = out and fup > (FIST_OUT - 0.06 if cur == "fist_palm" else FIST_OUT)
 	var across: bool = not out and fup > (-0.75 if cur == "fist" else -0.65)
 	match base:
 		"fist":
 			return "fist_palm" if up or outward else "fist"
-		"fist_side":
-			return "fist_palm" if up else ("fist" if across else "fist_side")
-		"fist_palm":
+		"fist_side":     # (the forearm up with the elbow low - «сдаюсь», at the shoulders: the back of the fist to us)
+			return ("fist_palm" if high else "fist") if up else ("fist" if across else "fist_side")
+		"fist_palm":    # (a hanging arm cannot show the fingers' side of its fist - «как вены показывают», the owner,
+						# 28.11: it hangs thumb forward, from the side)
+			if not out and fup < 0.0 and fup > -0.9:
+				return "fist"           # (on the hip, the forearm down and in: the knuckles - the owner, 28.11: «100% не вывернуть»)
+			if fup < (-0.55 if cur == "fist_side" else -0.6):
+				return "fist_side"
 			return "fist" if across and not up else "fist_palm"
+		"back":         # (the back of a HANGING hand is not how a hand hangs: it shows the set's hanging hand, as
+						# «авто» does - the owner, 28.11)
+			return "hang" if fup < -0.6 else ""
+		"palm":         # (the palm to us with the forearm ACROSS the body - folded arms, on the hip - a person cannot
+						# do: the owner, 27.11. The back of the hand there.)
+			return "" if across and not up else "palm"
+		"thumb":        # (a thumb up on a hanging arm is the back of the hand, the thumb out: the owner's photo)
+			return "thumb_back" if fup < (-0.45 if cur == "thumb_back" else -0.55) else "thumb"
 	return base
+
+
+## One turning fist: the drawing its forearm asks for now.
+func _turn_one(name: String) -> void:
+	var fc: Chain = chains.get(name)
+	var fp: Part = parts.get(name)
+	if fc == null or fp == null or not _skin_held.has(name) or not _fist_turns.has(name):
+		return
+	var fa: Vector2 = fc.end.xf.origin - fc.b.xf.origin
+	if fa.length() < 1.0:
+		return
+	var fup: float = -fa.y / fa.length()
+	var away: float = signf(fc.a.xf.origin.x - root.xf.origin.x)       # (this arm's outward side)
+	var out: bool = fa.x * away > 0.0
+	var ua: Vector2 = fc.b.xf.origin - fc.a.xf.origin                 # (the upper arm: raised over the shoulder or not)
+	var high: bool = ua.length() > 1.0 and -ua.y / ua.length() > 0.5
+	# the border leans toward what the RULE chose last time (fp.skin is reset to the pose's side every step a pose
+	# is applied: leaning to it, the fist flipped every step at the border as the hero breathed - the owner, 28.11)
+	var key: String = name + ":" + str(_fist_turns[name])
+	var want: String = _fist_want(_fist_turns[name], fup, out, str(_fist_last.get(key, fp.skin)), high)
+	_fist_last[key] = want
+	if fp.skin != want and fp.skins.has(want):
+		_show_skin(fp, want)
 
 
 ## A fist from the thumb's side or the fingers' side asked for by a pose (not one round a handle) turns by the same
 ## rule; this one marks it.
 func turn_fist(part: String, base: String) -> void:
-	if parts.has(part) and (parts[part] as Part).skins.has("fist_palm") and (parts[part] as Part).skins.has("fist"):
+	var other: String = {"thumb": "thumb_back", "palm": "", "back": "hang"}.get(base, "fist_palm")
+	if parts.has(part) and (parts[part] as Part).skins.has(other):
 		_fist_turns[part] = base
+		_turn_one(part)      # (at once: set from the pose between two steps, the fist showed the pose's own side
+							 # for a frame and flickered while the arm was dragged - the owner, 28.11)
 
 
 ## A fist from the thumb's side asked for by a pose (not one round a handle): raised over the shoulder a person
@@ -1107,6 +1267,7 @@ func turn_fist(part: String, base: String) -> void:
 func turn_side_fist(part: String) -> void:
 	if parts.has(part) and (parts[part] as Part).skins.has("fist_palm"):
 		_fist_turns[part] = "fist_side"
+		_turn_one(part)
 
 
 ## A fist that stays knuckles to us wherever the arm goes (a boxer's guard): it never turns to the fingers' side.
@@ -1185,19 +1346,7 @@ func _auto_skins() -> void:
 	# from the fingers, the thumb over them; ACROSS the body (folded arms, on the hip) from the knuckles; hanging,
 	# the drawing the pose chose.
 	for name: String in _fist_turns:
-		var fc: Chain = chains.get(name)
-		var fp: Part = parts.get(name)
-		if fc == null or fp == null or not _skin_held.has(name):
-			continue
-		var fa: Vector2 = fc.end.xf.origin - fc.b.xf.origin
-		if fa.length() < 1.0:
-			continue
-		var fup: float = -fa.y / fa.length()
-		var away: float = signf(fc.a.xf.origin.x - root.xf.origin.x)       # (this arm's outward side)
-		var out: bool = fa.x * away > 0.0
-		var want: String = _fist_want(_fist_turns[name], fup, out, fp.skin)
-		if fp.skin != want and fp.skins.has(want):
-			_show_skin(fp, want)
+		_turn_one(name)
 	for c: Chain in chains.values():
 		var hand := c.end
 		if _skin_held.has(hand.name) or not (hand.skins.has("palm") or hand.skins.has("edge")):
@@ -1206,10 +1355,21 @@ func _auto_skins() -> void:
 		if arm.length() < 1.0:
 			continue
 		var up: float = -arm.y / arm.length()
+		var from_back: bool = rig.get("view", "front") == "back"     # (seen from behind: what the front shows is turned)
 		if up > 0.35 and hand.skins.has("palm"):
-			set_skin(hand.name, "palm", false)
+			set_skin(hand.name, "" if from_back else "palm", false)  # (a raised hand from behind: its back)
+		elif up < -HANG_EDGE and from_back and hand.skins.has("edge_back"):
+			set_skin(hand.name, "edge_back", false)                  # (hanging, from behind: edge on, the little finger to us)
+		elif up < (-HANG_SET + 0.1 if hand.skin in ["hang", "hang_out"] else -HANG_SET) and hand.skins.has("hang") and rig.get("view", "front") == "front":
+			# (a set's own hanging hand: the owner, 28.11) - at the side the palm to the thigh; held out from the
+			# body the palm forward («ладошками вперёд»), where the set has that
+			var outward: float = signf(c.a.xf.origin.x - root.xf.origin.x) * arm.x / arm.length()
+			var spread: bool = hand.skins.has("hang_out") and outward > (0.25 if hand.skin == "hang_out" else 0.35)
+			set_skin(hand.name, "hang_out" if spread else "hang", false)
 		elif up < -HANG_EDGE and hand.skins.has("edge") and rig.get("view", "front") != "side":     # (in profile: its back)
 			set_skin(hand.name, "edge", false)
+		elif up <= 0.35 and up >= -HANG_SET and hand.skins.has("level") and rig.get("view", "front") == "front":
+			set_skin(hand.name, "level", false)                      # (a set's own hand for an arm held out level: the owner, 28.11)
 		elif up < 0.15 and (hand.skin != "edge" or up > -HANG_EDGE + 0.12):
 			set_skin(hand.name, "", false)
 

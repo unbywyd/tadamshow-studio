@@ -72,9 +72,9 @@ const CROSS_LINE := 1.176        # radians: the line out and steeply down from t
 const RAMP := 0.2                # seconds an oscillation takes to grow to full size
 const RELEASE_TIME := 0.45       # seconds back to rest when an action is let go without a return phase
 const FLOOR_GAP := 0.12          # arm lengths a wrist stays above the floor
-const REACH := 0.95              # share of its length a planted leg may be stretched to
+const REACH := 0.995             # share of its length a planted leg may be stretched to (0.95 kept every knee bent: the owner, 28.11 «ногу выпрямить нельзя»)
 const SKIN_OF := {"palm": "palm", "fist": "fist", "fist_knuckles": "fist", "back": "", "edge": "edge", "point": "point", "fist_side": "fist_side",
-	"fist_palm": "fist_palm", "thumb": "thumb", "shake": "shake", "pinch": "pinch"}   # (a hand without such a drawing keeps the one it shows; "edge" without one is the back squeezed across)
+	"fist_palm": "fist_palm", "thumb": "thumb", "thumb_back": "thumb_back", "shake": "shake", "pinch": "pinch", "ok": "ok", "peace": "peace", "fist_front": "fist_front", "offer": "offer", "edge_back": "edge_back", "hang": "hang", "level": "level", "relaxed": "relaxed", "palm_out": "palm_out", "shake_palm": "shake_palm", "shake_alt": "shake_alt"}   # (a hand without such a drawing keeps the one it shows; "edge" without one is the back squeezed across)
 const EDGE_WIDTH := 0.42         # a hand seen edge on: the flat hand at this share of its width
 
 ## Places of the hero's own body a hand can be sent to. Measured from the drawing every step, so a hand on the
@@ -381,7 +381,7 @@ func adopt(other: Variant) -> void:
 			puppet.set_skin(h, _skin_of(h, chans[ch].now["look"]))
 			if chans[ch].now["look"] == "fist_knuckles":
 				puppet.keep_knuckles(h)
-			elif chans[ch].now["look"] in ["fist_side", "fist_palm"]:
+			elif chans[ch].now["look"] in ["fist_side", "fist_palm", "thumb", "palm", "back"]:
 				puppet.turn_fist(h, chans[ch].now["look"])
 
 
@@ -836,7 +836,7 @@ func _next_phase(r: Run) -> void:
 				puppet.set_skin(hand, _skin_of(hand, look))
 				if look == "fist_knuckles":
 					puppet.keep_knuckles(hand)
-				elif look in ["fist_side", "fist_palm"]:
+				elif look in ["fist_side", "fist_palm", "thumb", "palm", "back"]:
 					puppet.turn_fist(hand, look)
 			c.now["look"] = look
 			# a hand leaving the body keeps its leave for the way off it: the law would throw it aside at once. Only for
@@ -1422,7 +1422,7 @@ func _apply() -> void:
 			var th: float = PI / 2.0 - s * deg_to_rad(float(lg["hip_" + sd])) + turn_f
 			var sh: float = th - s * deg_to_rad(float(lg["knee_" + sd]))
 			var hp: Vector2 = body + (hip[f] as Vector2).rotated(turn_f * signf(p.scale.x))
-			p.set_target(f, hp + (Vector2.from_angle(th) * fc.l1 + Vector2.from_angle(sh) * fc.l2) * kq * REACH)
+			p.set_target(f, hp + (Vector2.from_angle(th) * fc.l1 + Vector2.from_angle(sh) * fc.l2) * kq)     # (free: the full length, a straight leg is straight)
 			if absf(float(lg["knee_" + sd])) > 3.0:
 				p.set_bend(f, -_lsign(f) * signf(float(lg["knee_" + sd])))
 	elif not phys.airborne:
@@ -1439,6 +1439,8 @@ func _apply() -> void:
 		var arm_chain: Variant = p.chains[h]
 		for part: Variant in [arm_chain.a, arm_chain.b, arm_chain.end]:
 			part.sprite.z_index = part.z + lift_z
+		if arm_chain.end.over != null:
+			arm_chain.end.over.z_index = arm_chain.b.z + 1 + lift_z
 		var exact: bool = c.owner != null and bool(c.now.get("exact", false))
 		var where: Vector2 = _cart(_stretch(ch, c.now["at"]) if exact else _fold_limit(_stretch(ch, c.now["at"])))
 		if _walk_w > 0.0 and c.owner == null:        # arms swing against the legs while walking

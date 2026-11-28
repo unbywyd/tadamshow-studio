@@ -24,9 +24,9 @@ extends "res://stage.gd"
 const MotionScript := preload("res://motion.gd")
 const GROUP_TITLES := {"pose": "Позы", "gesture": "Жесты", "body": "Тело", "move": "Перемещение", "feeling": "Чувства",
 	"dance": "Танцы", "item": "С предметами", "fight": "Драка", "silly": "Дурачества", "music": "Музыка", "two": "Вдвоём"}
-const LOOKS := ["auto", "palm", "back", "edge", "fist", "fist_knuckles", "fist_side", "fist_palm", "point", "thumb", "shake", "pinch"]
+const LOOKS := ["auto", "palm", "back", "edge", "fist", "fist_knuckles", "fist_side", "fist_palm", "point", "thumb", "shake", "pinch", "ok", "peace", "fist_front", "offer", "edge_back", "relaxed", "palm_out", "shake_palm", "shake_alt", "hang", "level"]
 const LOOK_NAMES := {"auto": "авто", "palm": "ладонь", "fist": "кулак", "back": "тыльная", "edge": "ребро", "point": "палец",
-	"fist_knuckles": "кулак костяшками (боксёр)", "fist_side": "кулак сбоку", "fist_palm": "кулак ладонью", "thumb": "класс (палец вверх)", "shake": "для пожатия", "pinch": "щепоть"}
+	"fist_knuckles": "кулак костяшками (боксёр)", "fist_side": "кулак сбоку", "fist_palm": "кулак ладонью", "thumb": "класс (палец вверх)", "shake": "для пожатия", "pinch": "щепоть", "ok": "окей", "peace": "пис (два пальца)", "fist_front": "кулак торцом (рука к зрителю)", "offer": "ладошка вперёд", "edge_back": "ребро с мизинца (вид сзади)", "relaxed": "кисть свободно", "palm_out": "ладошка протянута", "shake_palm": "для пожатия ладонью", "shake_alt": "для пожатия (свой рисунок)", "hang": "рука висит", "level": "рука в сторону"}
 const ELBOWS := ["", "down", "up", "out", "in"]
 const ELBOW_NAMES := {"down": "локоть вниз", "up": "локоть вверх", "out": "локоть наружу", "in": "локоть внутрь"}
 const EASES := ["inout", "out", "in", "linear"]
@@ -40,10 +40,11 @@ const FAULT_WORDS := {"wrong": "локоть или колено выгнули�
 	"item_floor": "предмет уходит под пол", "cross": "локоть неудачно переходит на другую сторону",
 	"skirt": "юбка проходит сквозь ноги", "torn": "юбка рвётся", "jerk": "дёргается"}
 const DOT_NAMES := {"hand_l": "левая кисть", "hand_r": "правая кисть", "foot_l": "левая стопа", "foot_r": "правая стопа",
-	"body": "таз: присесть, сдвинуться", "neck": "середина плеч: наклон корпуса", "head": "макушка: вбок — наклон, вниз — втянуть голову",
+	"body": "таз: вниз — присесть, вверх — в воздух, вбок — сдвинуться", "neck": "середина плеч: наклон корпуса", "head": "макушка: вбок — наклон, вниз — втянуть голову",
 	"shoulder_l": "левое плечо: вверх — поднять", "shoulder_r": "правое плечо: вверх — поднять",
 	"elbow_l": "левый локоть: тяните — согнуть в любую сторону", "elbow_r": "правый локоть: тяните — согнуть в любую сторону",
-	"turn_l": "левая кисть: тяните — повернуть в запястье", "turn_r": "правая кисть: тяните — повернуть в запястье"}
+	"turn_l": "левая кисть: тяните — повернуть в запястье", "turn_r": "правая кисть: тяните — повернуть в запястье",
+	"knee_l": "левое колено: тяните — нога в бедре, сгиб тот же", "knee_r": "правое колено: тяните — нога в бедре, сгиб тот же"}
 const PANEL_W := 760.0
 const DOT := 10.0
 const REACH := 40.0
@@ -117,6 +118,10 @@ var _search: LineEdit
 var _how_card: Control
 var _front_seg: HBoxContainer
 var _look_rows: Dictionary = {}        # "arm_r" -> the list of hand drawings to pick from
+var _look_btns: Dictionary = {}        # "arm_r" -> the picker's middle button (the look's picture and name)
+var _look_last := "arm_r"              # the picker the arrow keys turn (the last one used or under the mouse)
+static var _look_icons: Dictionary = {} # look -> a picture of the 3D hand in it (made once, when the window opens)
+const HAND3D_GD := preload("res://hand3d.gd")
 var _panel_bg: Control
 var _panel_want := Vector2.ZERO
 var _below: ColorRect               # under the stage when the window is taller than it
@@ -206,6 +211,7 @@ func _ready() -> void:
 	_head_font = _load_head_font()
 	_build_panel()
 	_build_clock()
+	_make_look_icons()
 	if pose_now.is_empty():
 		pose_now = rest_pose()
 	if row == "pair":
@@ -1288,16 +1294,11 @@ func _poses_page() -> Control:
 	box.add_child(_line("Спереди", _front_seg))
 	# the hand's drawing, picked and held in the pose (otherwise the engine picks it by where the hand is)
 	_look_rows.clear()
-	var hands := HBoxContainer.new()
-	hands.add_theme_constant_override("separation", 10)
-	for ch: String in ["arm_r", "arm_l"]:
-		var l := Label.new()
-		l.text = "правая" if ch == "arm_r" else "левая"
-		hands.add_child(l)
+	_look_btns.clear()
+	for ch: String in ["arm_r", "arm_l"]:           # (a line each: the picture and the whole name fit)
 		_look_rows[ch] = _look_row(ch)
 		_look_rows[ch].size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		hands.add_child(_look_rows[ch])
-	box.add_child(_line("Кисть", hands))
+		box.add_child(_line("Правая кисть" if ch == "arm_r" else "Левая кисть", _look_rows[ch]))
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -2215,17 +2216,124 @@ static func _strip(pics: Array) -> Image:
 	return out
 
 
-## The list of the hand's drawings for one arm: «авто» lets the engine choose; any other is held in the pose.
-func _look_row(ch: String) -> OptionButton:
-	var ob := OptionButton.new()
-	ob.focus_mode = Control.FOCUS_NONE
-	ob.fit_to_longest_item = false
+## The hand's look for one arm: ◂ [picture + name] ▸. The arrows, the mouse wheel over it and the ← → keys step
+## through the looks; a click on the middle opens all of them as pictures (the owner, 28.11: a long list to read
+## through was no way to choose a hand). «авто» lets the engine choose; any other is held in the pose.
+func _look_row(ch: String) -> Control:
+	var box := HBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	var prev := Button.new()
+	prev.text = "◂"
+	var main := Button.new()
+	main.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	main.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	main.clip_text = true
+	main.custom_minimum_size = Vector2(0, 66)
+	main.tooltip_text = "колесо или ← → — листать, клик — все кисти картинками"
+	var next := Button.new()
+	next.text = "▸"
+	for b: Button in [prev, main, next]:
+		b.focus_mode = Control.FOCUS_NONE
+		b.mouse_entered.connect(func() -> void: _look_last = ch)
+	prev.pressed.connect(func() -> void: _step_look(ch, -1))
+	next.pressed.connect(func() -> void: _step_look(ch, 1))
+	main.pressed.connect(func() -> void: _look_grid(ch))
+	main.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseButton and e.pressed and e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			_step_look(ch, -1 if e.button_index == MOUSE_BUTTON_WHEEL_UP else 1)
+			main.accept_event())
+	box.add_child(prev)
+	box.add_child(main)
+	box.add_child(next)
+	_look_btns[ch] = main
+	_paint_look(ch)
+	return box
+
+
+func _look_of(ch: String) -> String:
+	return str(pose_now.get(ch, {}).get("look", "auto")) if pose_now.get(ch, null) is Dictionary else "auto"
+
+
+func _paint_look(ch: String) -> void:
+	var b: Variant = _look_btns.get(ch, null)
+	if b == null or not is_instance_valid(b):
+		return
+	var look := _look_of(ch)
+	(b as Button).text = LOOK_NAMES.get(look, look)
+	(b as Button).icon = _look_icons.get(look, null)
+
+
+func _step_look(ch: String, d: int) -> void:
+	_look_last = ch
+	var i := (maxi(LOOKS.find(_look_of(ch)), 0) + d + LOOKS.size()) % LOOKS.size()
+	_pick_look(ch, LOOKS[i])
+
+
+## Every look as a picture, in a window over the stage: a click puts it on the hand.
+func _look_grid(ch: String) -> void:
+	_look_last = ch
+	var pop := PopupPanel.new()
+	pop.theme = _theme()
+	pop.add_theme_stylebox_override("panel", _box(C_PAPER, 12, 12, 12))
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("v_separation", 6)
+	pop.add_child(grid)
+	var now := _look_of(ch)
 	for look: String in LOOKS:
-		ob.add_item(LOOK_NAMES.get(look, look))
-		ob.set_item_metadata(ob.item_count - 1, look)
-	ob.select(maxi(LOOKS.find(str(pose_now.get(ch, {}).get("look", "auto"))), 0))
-	ob.item_selected.connect(func(i: int) -> void: _pick_look(ch, LOOKS[i]))
-	return ob
+		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		b.toggle_mode = true
+		b.button_pressed = look == now
+		b.text = LOOK_NAMES.get(look, look)
+		b.icon = _look_icons.get(look, null)
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		b.add_theme_font_size_override("font_size", 15)
+		b.custom_minimum_size = Vector2(190, 110)
+		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		b.pressed.connect(func() -> void:
+			_pick_look(ch, look)
+			pop.hide()
+			pop.queue_free())
+		grid.add_child(b)
+	add_child(pop)
+	pop.popup_hide.connect(pop.queue_free)
+	pop.popup_centered()
+
+
+## The pictures of the looks: one hidden 3D hand put in each look in turn, as at the end of an arm held out (the
+## rules of a level hand), photographed and cut to the hand. Made once; the pickers fill in as they come.
+func _make_look_icons() -> void:
+	if not _look_icons.is_empty():
+		return
+	var h = HAND3D_GD.new(false, 0.5)
+	add_child(h)
+	h.set_screen_rot(PI / 2.0)
+	for look: String in LOOKS:
+		var pose: String = "" if look == "auto" else str(MotionScript.SKIN_OF.get(look, look))
+		if not HAND3D_GD.POSES.has(pose):
+			continue
+		h.set_pose(pose)
+		await RenderingServer.frame_post_draw
+		await RenderingServer.frame_post_draw
+		if not is_instance_valid(h):
+			return
+		var im: Image = h.texture().get_image()
+		if im == null or im.is_empty():
+			continue
+		im.rotate_90(CLOCKWISE)                  # (as it is seen on the arm: pointing out to the left)
+		var r: Rect2i = im.get_used_rect().grow(4).intersection(Rect2i(Vector2i.ZERO, im.get_size()))
+		if r.size.x < 4 or r.size.y < 4:
+			continue
+		var cut := im.get_region(r)
+		var sc: float = minf(58.0 / cut.get_height(), 96.0 / cut.get_width())
+		cut.resize(maxi(int(cut.get_width() * sc), 1), maxi(int(cut.get_height() * sc), 1), Image.INTERPOLATE_LANCZOS)
+		_look_icons[look] = ImageTexture.create_from_image(cut)
+		for ch: String in _look_btns:
+			_paint_look(ch)
+	h.queue_free()
 
 
 func _pick_look(ch: String, look: String) -> void:
@@ -2236,13 +2344,13 @@ func _pick_look(ch: String, look: String) -> void:
 	else:
 		pose_now[ch]["look"] = look
 	_apply_pose()
+	_paint_look(ch)
 	_say("%s кисть: %s." % ["Правая" if ch == "arm_r" else "Левая", LOOK_NAMES.get(look, look)])
 
 
 func _show_looks() -> void:
-	for ch: String in _look_rows:
-		if is_instance_valid(_look_rows[ch]):
-			(_look_rows[ch] as OptionButton).select(maxi(LOOKS.find(str(pose_now.get(ch, {}).get("look", "auto"))), 0))
+	for ch: String in _look_btns:
+		_paint_look(ch)
 
 
 func _show_front() -> void:
@@ -2557,6 +2665,9 @@ func _dot_points(a: Actor) -> Dictionary:
 			var hp2: Variant = p.parts.get("hand_" + sd)
 			if hp2 != null:
 				out["turn_" + sd] = hp2.node.to_global(hp2.center * 2.0)
+	for sd: String in ["l", "r"]:              # the knees (the legs in angles, as the elbows do the arms)
+		if p.chains.has("foot_" + sd):
+			out["knee_" + sd] = p.joint_position(p.chains["foot_" + sd].b.name)
 	return out
 
 
@@ -2576,7 +2687,7 @@ func _draw_dots(canvas: Node2D) -> void:
 	for k: String in pts:
 		var at: Vector2 = pts[k]
 		var col: Color = C_DOT_BODY if k in ["body", "neck", "head", "shoulder_l", "shoulder_r"] else C_DOT_LIMB
-		var big: float = DOT * (1.25 if k == _drag or k == _hover else 1.0) * (0.75 if k.begins_with("elbow") else (0.6 if k.begins_with("turn") else 1.0))
+		var big: float = DOT * (1.25 if k == _drag or k == _hover else 1.0) * (0.75 if k.begins_with("elbow") or k.begins_with("knee") else (0.6 if k.begins_with("turn") else 1.0))
 		canvas.draw_circle(at, big + 3.0, Color.WHITE, true, -1.0, true)
 		canvas.draw_circle(at, big, Color(col, 0.95 if k == _drag or k == _hover else 0.8), true, -1.0, true)
 	var font := ThemeDB.fallback_font
@@ -2608,6 +2719,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_fix()
 		elif event.keycode == KEY_SPACE:
 			_set_paused(not paused)
+		elif event.keycode in [KEY_LEFT, KEY_RIGHT] and tab == 1 and _look_btns.has(_look_last) 				and not (_save_id != null and (_save_id.has_focus() or _save_title.has_focus())):
+			_step_look(_look_last, -1 if event.keycode == KEY_LEFT else 1)
 		elif event.keycode == KEY_PERIOD:
 			_set_paused(true)
 			_steps_wanted += 1
@@ -2714,6 +2827,16 @@ func _drag_to(a: Actor, k: String, to: Vector2) -> void:
 		var el0: Vector2 = p.joint_position(c.b.name)
 		var wr0: Vector2 = p.joint_position(c.end.name)
 		var target: Vector2 = to - (p.handle_position(k) - wr0)       # (the dot is on the hand, the arm ends at the wrist)
+		# one hand at a time on the chest: with the other already past the middle, this one stops at it (the owner,
+		# 28.11: arms crossed on the chest are no gesture, «так даже сделать нельзя было»)
+		var other: String = "hand_" + ("l" if k.right(1) == "r" else "r")
+		if p.chains.has(other):
+			var mid: float = p.body_position().x
+			var own: float = signf(sh0.x - mid)
+			var o_sh: Vector2 = p.joint_position(p.chains[other].a.name)
+			var o_wr: Vector2 = p.joint_position(p.chains[other].end.name)
+			if (o_wr.x - mid) * signf(o_sh.x - mid) < 0.0 and (target.x - mid) * own < 0.0:
+				target.x = mid
 		var ch3 := "arm_" + k.right(1)
 		# (the side is the POSE's: the drawn arm lags behind a fast mouse, and read from it the elbow flipped to and fro)
 		var bend: float = 0.0
@@ -2756,13 +2879,50 @@ func _drag_to(a: Actor, k: String, to: Vector2) -> void:
 		var up_len: float = sh2.distance_to(p.joint_position(c2.b.name))
 		_set_arm(a, "arm_" + k.right(1), sh2 + (to - sh2).normalized() * up_len, p.joint_position(c2.end.name))
 		_bend.erase("arm_" + k.right(1))         # (the side is the one the elbow was pulled to: in the pose now)
+	elif k.begins_with("knee"):
+		# the whole leg turns in the hip toward the mouse, the knee keeping its bend; the legs go FREE (in angles)
+		_legs_free(a)
+		var sd: String = k.right(1)
+		var fc: Variant = p.chains["foot_" + sd]
+		var th: float = (to - p.joint_position(fc.a.name)).angle()
+		pose_now["legs"]["hip_" + sd] = snappedf(rad_to_deg(wrapf((PI / 2.0 - (th - p.root.node.global_rotation)) * mo._sign("foot_" + sd), -PI, PI)), 1.0)
+	elif k.begins_with("foot") and bool(pose_now["legs"].has("hip_l")):
+		# free legs: the foot goes where it is pulled, the leg straight when it is pulled to its full length (the
+		# owner, 28.11: a flying kick, one leg bent, the other straight)
+		var sd2: String = k.right(1)
+		var fc2: Variant = p.chains[k]
+		var hip_at: Vector2 = p.joint_position(fc2.a.name)
+		var kn: Vector2 = p.joint_position(fc2.b.name)
+		var an: Vector2 = p.joint_position(fc2.end.name)
+		var t: Vector2 = to - (p.handle_position(k) - an)
+		var l1: float = hip_at.distance_to(kn)
+		var l2: float = kn.distance_to(an)
+		var d: float = clampf(hip_at.distance_to(t), absf(l1 - l2) + 0.5, l1 + l2 - 0.01)
+		var ang: float = acos(clampf((l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d), -1.0, 1.0))
+		var bend: float = signf((kn - hip_at).cross(an - hip_at))
+		if bend == 0.0:
+			bend = float(_bend.get(k, -mo._sign(k)))
+		_bend[k] = bend
+		var base: float = (t - hip_at).angle()
+		var th2: float = base - bend * ang
+		var knee_at: Vector2 = hip_at + Vector2.from_angle(th2) * l1
+		var sh2: float = (hip_at + Vector2.from_angle(base) * d - knee_at).angle()
+		var s2: float = mo._sign(k)
+		pose_now["legs"]["hip_" + sd2] = snappedf(rad_to_deg(wrapf((PI / 2.0 - (th2 - p.root.node.global_rotation)) * s2, -PI, PI)), 1.0)
+		pose_now["legs"]["knee_" + sd2] = snappedf(rad_to_deg(wrapf((th2 - sh2) * s2, -PI, PI)), 1.0)
 	elif k.begins_with("foot"):
 		var home: Vector2 = mo.foot_home.get(k, p.handle_position(k))
 		var off := (to - home) / mo.leg
-		pose_now["legs"][k] = [snappedf(clampf(off.x * mo._sign(k), -0.6, 0.8), 0.01), snappedf(clampf(-off.y, 0.0, 0.9), 0.01)]
+		pose_now["legs"][k] = [snappedf(clampf(off.x * mo._sign(k), -0.9, 1.1), 0.01), snappedf(clampf(-off.y, 0.0, 1.2), 0.01)]
 	elif k == "body":
 		var off2 := (to - mo._rest_body) / mo.leg
-		pose_now["legs"]["drop"] = snappedf(clampf(off2.y, 0.0, 0.6), 0.01)
+		if off2.y < -0.03:
+			_legs_free(a)                        # (up off the floor: in the air, the legs hang from the hips)
+		elif off2.y > 0.03 and pose_now["legs"].has("hip_l"):
+			_legs_planted()                      # (pulled down: a squat - the feet back on the floor, the knees bend;
+												 # free legs only went down with the body - the owner, 28.11)
+		var low: float = -1.0 if pose_now["legs"].has("hip_l") else 0.0
+		pose_now["legs"]["drop"] = snappedf(clampf(off2.y, low, 0.6), 0.01)
 		pose_now["legs"]["shift"] = snappedf(clampf(off2.x, -0.4, 0.4), 0.01)
 	elif k == "neck":
 		var v := to - p.body_position()
@@ -2788,6 +2948,32 @@ func _drag_to(a: Actor, k: String, to: Vector2) -> void:
 		else:
 			pose_now[ch2]["shoulder"] = up
 	_apply_pose()
+
+
+## The legs on the floor again (a squat asked by the body pulled down): the feet back on their places.
+func _legs_planted() -> void:
+	var lg: Dictionary = pose_now["legs"]
+	for sd: String in ["l", "r"]:
+		lg.erase("hip_" + sd)
+		lg.erase("knee_" + sd)
+		lg["foot_" + sd] = [0.0, 0.0]
+
+
+## The legs said in ANGLES from now on (a knee pulled, the body lifted off the floor): as the hero stands now.
+func _legs_free(a: Actor) -> void:
+	var lg: Dictionary = pose_now["legs"]
+	if lg.has("hip_l"):
+		return
+	var p: Puppet = a.puppet
+	var turn: float = p.root.node.global_rotation
+	for sd: String in ["l", "r"]:
+		var ch: Variant = p.chains["foot_" + sd]
+		var s: float = a.motion._sign("foot_" + sd)
+		var th: float = (p.joint_position(ch.b.name) - p.joint_position(ch.a.name)).angle()
+		var sh: float = (p.joint_position(ch.end.name) - p.joint_position(ch.b.name)).angle()
+		lg["hip_" + sd] = snappedf(rad_to_deg(wrapf((PI / 2.0 - (th - turn)) * s, -PI, PI)), 1.0)
+		lg["knee_" + sd] = snappedf(rad_to_deg(wrapf((th - sh) * s, -PI, PI)), 1.0)
+		lg.erase("foot_" + sd)
 
 
 # ----------------------------------------------------------------------------- the files
@@ -2959,8 +3145,9 @@ func _scripted() -> void:
 				_dots_on = bits[1] == "1"
 			"look":                        # look:arm_r:edge: as the «Правая кисть» buttons do
 				if _look_rows.has(bits[1]) and LOOKS.has(bits[2]):
-					(_look_rows[bits[1]] as OptionButton).select(LOOKS.find(bits[2]))
 					_pick_look(bits[1], bits[2])
+			"lookgrid":                    # lookgrid:arm_r: as a click on that hand's picture does
+				_look_grid(bits[1])
 			"side":                        # side:left: as the «Рука» buttons do
 				_pick_side(bits[1])
 			"elbow":

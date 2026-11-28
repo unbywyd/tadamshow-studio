@@ -1507,6 +1507,8 @@ func _dress_light(a: Actor) -> void:
 	for part: Variant in a.puppet.parts.values():
 		if part.name != "skirt":
 			(part.sprite as Sprite2D).material = a.rim
+			if part.over != null:
+				(part.over as Sprite2D).material = a.rim
 
 
 func _light_step(a: Actor) -> void:
