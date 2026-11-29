@@ -8,7 +8,7 @@ player. When it is ready, one command sends it to TadamShow for review.
 > Status: early. Working: `tadam doctor`, `new`, `hero make` / `hero check`, `set make`, `check`, the local player
 > and frames (`play`, `frames`, `film`, `cover`), the engine, the link to TadamShow (`join`, `login`, `push`, `pull`,
 > `diff`, `status`), submissions (`submit`, `studio-version`, `reply`, `withdraw`, `unpublish`), the owner's
-> `review`, and the skill.
+> `review`, the mechanics (`action`, the `workshop` window), real 3D hands in the engine, and the skill.
 
 Русская версия: [README.ru.md](README.ru.md).
 
@@ -108,6 +108,15 @@ tadam hero check cow                              # every action of the engine o
                                                   # ~30 s, a hero in a skirt 1-2 min)
 tadam cover [1] [--shot sh2 --at 1.5]             # the world's cover from a frame (free), no subtitles
 
+tadam action list | show <id>                     # the actions heroes play (the core library and this world's own)
+tadam action new <id> --title "..."               # this world's own action, phase by phase
+tadam action check <id> --proof                   # play it on the world's heroes and on test bodies; exit 1 on a fault
+tadam action sheet <id> --proof                   # a storyboard PNG of the action on every hero
+tadam workshop [hero]                             # the workshop window: drag dots (hands, elbows, knees, feet,
+                                                  # pelvis, head), pick each hand's look, fix poses (F)
+tadam workshop pose [--fix]                       # the pose open in the window (--fix keeps it)
+tadam action from-poses <id> --title "..."        # a draft action from the fixed poses
+
 tadam join                                        # become an editor: email, code, the rules, YOU type «согласен»
 tadam login [--key]                               # this computer: email + code (or an existing key, typed hidden)
 tadam rules [--terms]                             # read the studio's rules
@@ -149,11 +158,16 @@ The kit writes every JSON file with LF line endings and fingerprints a puppet by
 checkout that changes line endings changes nothing; `tadam push` sends JSON with LF on every system. Pictures are
 kept as compact PNGs (lossless: invisible pixels cleaned, deflated hard).
 
+Hands are real 3D hands (the open WebXR hand model, MIT, in `engine/hands/3d/`), posed by finger angles and
+kept anatomically right by the engine; `TADAM_HANDS_3D=0` brings back the drawn gloves. The rules and the
+looks are in `skill/reference/mechanics.md`.
+
 ## Layout
 
 ```
 tadam/      the library and the `tadam` command (src/tadam)
-engine/     the puppet engine (Godot 4.7): engine/stage.tscn plays a scene, engine/viewer.tscn shows a hero
+engine/     the puppet engine (Godot 4.7): engine/stage.tscn plays a scene, engine/viewer.tscn shows a hero,
+            engine/workshop.tscn is the workshop; engine/actions/ the core library of actions, engine/hands/ the hands
 schema/     JSON Schemas of the script, the world folder and the studio API, and the word list (exported from
             the server: python devtools/refresh_schemas.py <contracts>; never edited by hand)
 devtools/   the code that drew the engine's instruments and synthesized its sounds; the schema refresh

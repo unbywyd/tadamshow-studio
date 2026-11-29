@@ -7,7 +7,8 @@
 
 > Состояние: начало. Работают `tadam doctor`, `new`, `hero make` / `hero check`, `set make`, `check`, локальный
 > плеер и кадры (`play`, `frames`, `film`, `cover`), движок, связь с ТадамШоу (`join`, `login`, `push`, `pull`, `diff`,
-> `status`), заявки (`submit`, `studio-version`, `reply`, `withdraw`, `unpublish`), `review` владельца и скил.
+> `status`), заявки (`submit`, `studio-version`, `reply`, `withdraw`, `unpublish`), `review` владельца, механика
+> (`action`, окно мастерской `workshop`), настоящие 3D-руки в движке и скил.
 
 English: [README.md](README.md).
 
@@ -106,6 +107,15 @@ tadam hero check cow                              # все действия дв
                                                   # ~30 с, герой в юбке 1–2 мин)
 tadam cover [1] [--shot sh2 --at 1.5]             # обложка рубрики из кадра (бесплатно), без субтитров
 
+tadam action list | show <id>                     # действия героев (общая библиотека и свои действия мира)
+tadam action new <id> --title "..."               # своё действие мира, по фазам
+tadam action check <id> --proof                   # сыграть на героях мира и на тестовых телах; выход 1 при сбое
+tadam action sheet <id> --proof                   # раскадровка действия на каждом герое (PNG)
+tadam workshop [hero]                             # окно мастерской: тянуть точки (кисти, локти, колени, стопы,
+                                                  # таз, голова), выбрать вид каждой кисти, фиксировать позы (F)
+tadam workshop pose [--fix]                       # поза, открытая в окне (--fix — запомнить её)
+tadam action from-poses <id> --title "..."        # черновик действия из зафиксированных поз
+
 tadam join                                        # стать редактором: почта, код, правила, «согласен» — набираете ВЫ
 tadam login [--key]                               # этот компьютер: почта + код (или готовый ключ, ввод скрыт)
 tadam rules [--terms]                             # прочитать правила студии
@@ -145,6 +155,23 @@ tadam review list | show <id> | approve <id> | return <id> "..." [--shot sh3 "..
 кадр совпал. Закадр озвучивает сервер ТадамШоу (`POST /api/studio/tts`: уходят только текст и ключ голоса),
 он хранится в `.tadam/tts/`; `--no-voice` оставляет субтитры. На Linux без экрана кадры и ролик идут через
 `xvfb-run`.
+
+Руки — настоящие 3D-руки (открытая модель руки WebXR, лицензия MIT, `engine/hands/3d/`): движок ставит их по
+углам пальцев и не даёт вывернуть так, как человек не может; `TADAM_HANDS_3D=0` возвращает рисованные перчатки.
+Правила и виды кистей — в `skill/reference/mechanics.md`.
+
+## Устройство набора
+
+```
+tadam/      библиотека и команда `tadam` (src/tadam)
+engine/     кукольный движок (Godot 4.7): engine/stage.tscn играет сцену, engine/viewer.tscn показывает героя,
+            engine/workshop.tscn — мастерская; engine/actions/ — общая библиотека действий, engine/hands/ — руки
+schema/     JSON-схемы сценария, папки мира и API студии и список слов (выгружаются с сервера:
+            python devtools/refresh_schemas.py <contracts>; руками не править)
+devtools/   код, который нарисовал инструменты движка и синтезировал его звуки; обновление схем
+skill/      скил для Claude Code: SKILL.md и reference/ (папка, сценарий, планы, запись, куклы, механика)
+examples/   маленький пример мира: examples/sock-bureau (два героя, одна декорация, серия на 40 секунд)
+```
 
 ## Помощь проекту и безопасность
 

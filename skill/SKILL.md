@@ -53,14 +53,14 @@ edit files there, the server keeps the last pushed copy, the owner approves what
 8. **Send**: signed in once (`tadam join` / `tadam login`, by the person), then `tadam push`. Read its answer:
    the revision, the server's check, the change class, the draft links. A 409 "pull first" → `tadam pull`, merge
    every `<file>.server` into its file, delete the copy, check, push again.
-9. **Remind the person** to open the draft on the site (the link from push), record every role through the QR
-   code (alone or with friends), make the film and press «make studio version» (or `tadam studio-version
-   <episode> <videoId>`). `tadam status` says what is still missing.
-10. **Submit only after the person explicitly says to send it** («отправляй», "send it"): `tadam submit
-    <episode> "<note>"` (it refuses with the list while anything is missing). Then `tadam status` shows the
-    owner's answer: remarks point at shots (`remark on sh3: …`) — fix them, check, push, mark the new film,
-    `tadam submit` again (the same submission reopens); `tadam reply "<text>"` answers in the thread. Details:
-    [submitting](reference/submitting.md).
+9. **Remind the person**: on the draft (push's link) record every role by the QR code, make the film, mark it
+   «studio version» (or `tadam studio-version <episode> <videoId>`); `tadam status` says what is missing.
+10. **Submit only after the person explicitly says to send it** («отправляй»): `tadam submit <episode> "<note>"`.
+    Returned: fix, push, new film if `status` asks, submit again (`tadam reply` answers). Rejected: closed; tell
+    the reason, retry (a new submit) only when they say so. Details: [submitting](reference/submitting.md).
+
+**Movement**: actions (`"do"`), core first, else the world's own made in `tadam workshop`; real 3D hands. Free.
+Read [mechanics](reference/mechanics.md) (its «Hands» too) before writing an action or a look.
 
 ## Money
 

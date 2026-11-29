@@ -40,19 +40,31 @@ tadam submit <episode> "<a word to the owner>"
 - It reads `missing` first and refuses with the list while anything is missing; nothing is sent then.
 - A published episode goes as a **revision** (`--kind` names it if needed). A revision that would make other
   people's sent roles stale is refused: make a new episode.
-- While the submission is open, a push of that episode is refused: `tadam withdraw` first (`--episode <n>` or
-  `--id <id>` when the world has more than one open).
+- While the submission **waits for the owner** (`pending`), a push of that episode is refused
+  (`submission_open`): wait for the answer, or `tadam withdraw` first (`--episode <n>` or `--id <id>` when the world
+  has more than one open). Once it is **returned** (`changes`), pushes go through again: that is how remarks get
+  fixed.
 
 `tadam status` then shows the open submissions with their **threads**: the owner's remarks, each one pointing at
 a shot when it says so (`remark on sh3: the camera is too close`). When it is **returned**:
 
-1. Read every remark to the person in plain words; agree what to change.
+1. Read every remark to the person in plain words; agree what to change. A remark may be loose («проверь, что
+   всё дошло, поменяй что-нибудь»): then check the folder against the server (`tadam diff`), say what you found,
+   and ask what to change rather than inventing it.
 2. Fix it in the folder, `tadam check`, `tadam frames <n> --sheet` and look, show `tadam play`.
-3. `tadam push`, make and mark the new studio version.
-4. `tadam submit <episode> "<what changed>"` — the same submission reopens, the thread goes on.
+3. `tadam push`. Then `tadam status`: if it lists `studio_version`, the film changed, so the person makes and marks
+   a new studio version. A change of a shot's `about` alone (a note for the makers, never seen) keeps the film
+   and its studio version current.
+4. `tadam submit <episode> "<what changed>"` — the same submission reopens, the thread goes on. Write the note
+   for the owner: what you changed, shot by shot.
 
 `tadam reply "<text>" [--shot sh3]` answers in the thread (a question, an explanation) without resubmitting.
-Approved → the episode is published (the world too, with its first episode). Rejected → it says why; it is final.
+
+**Approved** → the episode is published. A world's first approved publication puts the whole rubric on the site
+with it (heroes, sets, cover); the owner's admin marks such a submission «новая рубрика». **Rejected** → the
+submission is closed with the owner's reason (`tadam status` shows it among the notices). It does not reopen:
+if the person wants to try again, fix what the reason names, push, and `tadam submit` starts a NEW submission.
+Tell the person the reason in plain words first; do not resubmit on your own.
 
 ## Taking it off the site
 

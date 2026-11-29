@@ -591,6 +591,9 @@ def describe_status(s: dict, here: dict | None = None) -> str:
             if sub:
                 line += f"; submission {sub.get('kind')} {sub.get('status')}"
             lines.append(line)
+            if sub and sub.get("status") == "rejected":
+                lines.append("    REJECTED: the owner's reason is among the notices below; to try again fix the world, "
+                             "push and `tadam submit` (a new submission)")
             miss = e.get("missing") or []
             if miss:
                 lines.append("    before it can be submitted:")
