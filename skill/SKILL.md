@@ -13,7 +13,7 @@ edit files there, the server keeps the last pushed copy, the owner approves what
 
 1. `tadam doctor` — fix what it says is missing (Python, Godot 4.7, ffmpeg, OPENAI_API_KEY).
 2. Read the references you need, once per session: [world folder](reference/world-folder.md),
-   [script](reference/script.md), [shots and camera](reference/shots-and-camera.md),
+   [the plan in recipes](reference/plan.md), [script](reference/script.md), [shots and camera](reference/shots-and-camera.md),
    [recording steps](reference/recording-steps.md), [puppets and sets](reference/puppets-and-sets.md),
    [submitting](reference/submitting.md), [after publishing](reference/after-publishing.md),
    [house rules](reference/house-rules.md), [mechanics: actions and the workshop](reference/mechanics.md); the
@@ -43,7 +43,7 @@ edit files there, the server keeps the last pushed copy, the owner approves what
    `set make` and `tadam cover` (the cover from a frame, free) write their own entries; you add the rest
    (media, anything the person brings — ask where it comes from; no source, no file). `tadam check` errors on
    any file without one.
-5. **The script**: `tadam new episode 1 --cast key=hero`, then write `episodes/1/script.json`.
+5. **The episode**: `tadam new episode 1 --cast key=hero`; its PLAN in recipes; `tadam plan 1` ([plan](reference/plan.md)).
 6. **After EVERY change**: `tadam check [episode]` (fix every error) and `tadam frames <episode> --sheet`, then
    **open the sheet PNG and look at it** — heroes in the picture, not on each other, facing us, the framing
    right. Use `--board-preview` to see where the recorded face will be. Fix and look again.
@@ -53,8 +53,8 @@ edit files there, the server keeps the last pushed copy, the owner approves what
 8. **Send**: signed in once (`tadam join` / `tadam login`, by the person), then `tadam push`. Read its answer:
    the revision, the server's check, the change class, the draft links. A 409 "pull first" → `tadam pull`, merge
    every `<file>.server` into its file, delete the copy, check, push again.
-9. **Remind the person**: on the draft (push's link) record every role by the QR code, make the film, mark it
-   «studio version» (or `tadam studio-version <episode> <videoId>`); `tadam status` says what is missing.
+9. **Remind the person**: on the draft record every role (QR), make the film, mark it «studio version» (or
+   `tadam studio-version <episode> <videoId>`); `tadam status` says what is missing.
 10. **Submit only after the person explicitly says to send it** («отправляй»): `tadam submit <episode> "<note>"`.
     Returned: fix, push, new film if `status` asks, submit again (`tadam reply` answers). Rejected: closed; tell
     the reason, retry (a new submit) only when they say so. Details: [submitting](reference/submitting.md).

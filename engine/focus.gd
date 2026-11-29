@@ -125,6 +125,19 @@ func command(line: Dictionary, now_s: float) -> void:
 
 ## One step. `target_s`: the depth scale of what the focus is on now (the stage measures it: a hero moves).
 ## `layers`: [[CanvasLayer, its depth scale], ...]. `zoom_rel`: the camera's zoom against its widest.
+## How soft a layer at depth scale `s` is drawn now: the blur radius in picture px of a 1280 px tall picture (0 when
+## the focus is off). The same sum as step() below.
+func blur_at(s: float, zoom_rel: float) -> float:
+	if not on:
+		return 0.0
+	return minf(aperture * BLUR * absf(s - s_focus) * sqrt(maxf(zoom_rel, 1.0)), MAX_BLUR)
+
+
+## Whether a pull of the focus is still under way (its target is not yet the plane in focus).
+func pulling() -> bool:
+	return _dur > 0.0 and _t < _dur
+
+
 func step(dt: float, target_s: float, layers: Array, zoom_rel: float) -> void:
 	if not on:
 		return

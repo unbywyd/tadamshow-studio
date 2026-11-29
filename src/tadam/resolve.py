@@ -162,7 +162,12 @@ def shot_scene(world: World, script: dict, shot: dict, lang: str = "ru",
         if isinstance(c, dict):
             # (every key goes on, "who" too as on the server: one the engine does not know is reported by the
             # scene check, not dropped silently)
-            lines.append(dict(c))
+            d = dict(c)
+            # a cue on a phrase counts the SPEAKER's phrases, whoever it moves (the engine would take the phrases of
+            # `who`, or of nobody: then it fires at the start of the shot)
+            if "phrase" in d and "voice" not in d and speaker and d.get("who") != speaker:
+                d["voice"] = speaker
+            lines.append(d)
     scene["script"] = lines
     return scene
 

@@ -132,6 +132,12 @@ def build_parser() -> argparse.ArgumentParser:
     sm.add_argument("--placeholder", action="store_true",
                     help="no painting: a plain room and flat shapes drawn by code (free), to block out scenes")
 
+    pl_ = sub.add_parser("plan", help="film an episode's plan: episodes/<n>/plan.json (shots as recipes) -> script.json "
+                                     "(exit 1 on errors; direction notes say what the film lacks)")
+    pl_.add_argument("episode")
+    pl_.add_argument("--json", action="store_true", help="print the notes as JSON")
+    pl_.add_argument("--recipes", action="store_true", help="list the recipes and this world's spots, write nothing")
+
     ck = sub.add_parser("check", help="check the world and its scripts (exit 1 on errors)")
     ck.add_argument("episode", nargs="?", help="one episode (default: all)")
     ck.add_argument("--json", action="store_true", help="print the check-result JSON")
@@ -382,6 +388,31 @@ def cmd_set(a) -> int:
     return 0
 
 
+def cmd_plan(a) -> int:
+    from tadam import recipes
+    w = _world(a)
+    if a.recipes:
+        e = recipes.Expander({}, w, a.episode)
+        out = {"recipes": {"with a line": list(recipes.LINE_RECIPES), "without words": list(recipes.SILENT_RECIPES),
+                           "the frame": list(recipes.FRAME_RECIPES)},
+               "spots": {k: (v.get("about") or {}).get("ru", "") if isinstance(v.get("about"), dict) else str(v.get("about") or "")
+                         for k, v in e.spots().items()},
+               "set": e.set_slug, "cast": e.cast, "sounds": sorted(e.sounds)}
+        _out(json.dumps(out, ensure_ascii=False, indent=1))
+        return 0
+    ok, notes = recipes.write(w, a.episode)
+    if a.json:
+        _out(json.dumps({"ok": ok, "notes": [{"level": n.level, "where": n.where, "message": n.message} for n in notes]},
+                        ensure_ascii=False, indent=1))
+    else:
+        for n in notes:
+            _out(f"{ {'error': 'ERROR', 'warning': 'warn ', 'direction': 'film '}[n.level]} {n.where}: {n.message}")
+        _out(f"episodes/{a.episode}/script.json written from the plan" if ok else "nothing written: fix the errors")
+        if ok:
+            _out(f"next: tadam check {a.episode} --engine, then tadam frames {a.episode} --sheet")
+    return 0 if ok else 1
+
+
 def cmd_check(a) -> int:
     from tadam import check, issues
     w = _world(a)
@@ -421,7 +452,7 @@ def _engine_checks(w, episode) -> list:
                 kind, who = (key.split("|", 1) + [""])[:2]
                 spans = [sp for sp in spans if isinstance(sp, list) and sp[1] - sp[0] >= 0.4] if kind != "never" else spans
                 if spans or kind == "never":
-                    out.append(Issue("error", f"{where} {who}", f"engine_{kind}", engine.WORDS.get(kind, kind)))
+                    out.append(Issue(engine.LEVELS.get(kind, "error"), f"{where} {who}", f"engine_{kind}", engine.WORDS.get(kind, kind)))
     return out
 
 
@@ -1044,7 +1075,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     from tadam.keyboard import NoKeyboard
     from tadam.submissions import Refused, missing_lines
     try:
-        return {"new": cmd_new, "hero": cmd_hero, "set": cmd_set, "check": cmd_check, "play": cmd_play,
+        return {"new": cmd_new, "hero": cmd_hero, "set": cmd_set, "check": cmd_check, "plan": cmd_plan, "play": cmd_play,
                 "frames": cmd_frames, "strip": cmd_strip, "film": cmd_film, "cover": cmd_cover, "login": cmd_login, "logout": cmd_logout, "join": cmd_join,
                 "rules": cmd_rules, "push": cmd_push, "pull": cmd_pull, "diff": cmd_diff, "status": cmd_status,
                 "submit": cmd_submit, "withdraw": cmd_withdraw, "reply": cmd_reply, "unpublish": cmd_unpublish,

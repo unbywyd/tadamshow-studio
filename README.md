@@ -91,6 +91,7 @@ tadam hero make cow "a calm brown cow in a raincoat"   # paints the puppet with 
 tadam new set barn                                # sets/barn/kit.json: describe the room and the furniture
 tadam set make barn                               # paints the set with YOUR key, writes set.json
 tadam new episode 1 --cast cow=cow                # episodes/1/script.json (script version 2)
+tadam plan 1 [--recipes]                          # episodes/1/plan.json (shots as recipes) -> script.json
 tadam check 1                                     # what is wrong, in plain words, and the episode's length;
                                                   # exit 1 on errors; --json; --verbose adds the info notes
 tadam frames 1 --sheet                            # one PNG: the middle of every shot, labelled (Claude looks at it)

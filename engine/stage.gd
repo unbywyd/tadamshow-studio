@@ -123,7 +123,12 @@ const SPIN_TIME := 0.8         # seconds a spin ("spin") takes to go once round
 const TURN_DIP := 0.07         # leg lengths the hero sinks into a turn and comes up out of it
 const TURN_BREATH := 0.06      # how much narrower it is at the change (a breath, not a card turned edge on)
 const TURN_NARROW := 0.58      # (the old turn, "turn_style": "squeeze": the narrowest, share of its width)
+const ARM_ROOM := 0.75        # "knees": the room each side of the body's middle, in arm lengths
+const KNEES := 0.8            # "knees": the share of a hero's height from the top of the head to the knees
 const FACE_MIN := 0.12        # a recorded face smaller than this share of the picture's height is not seen
+const COVER_TALKER := 0.5     # --check: a talker's head covered by a set piece in front of it this much is not seen
+const COVER_HIDDEN := 0.8     # --check: a hero in the shot covered this much is hidden (a listener, a focus target)
+const SOFT_TALKER := 4.0      # --check: a talker blurred by the focus more than this (px of 1280) is soft
 
 ## Where a hand goes, by name: x outward from its shoulder and y down, in arm lengths; then how it lives there:
 ## [x, y, drift x, drift y, speed (radians per step), wrist swing in degrees].
@@ -1155,6 +1160,16 @@ func _check_step() -> void:
 					voiced = true
 		elif _speaking(a, t):
 			talking = true              # (a line with no recording: it must be seen saying it)
+		if a.out == 0.0:
+			var cover: float = _piece_cover(a)
+			if talking and cover >= COVER_TALKER:
+				_problem("covered", a.id, t)
+			elif not talking and cover >= COVER_HIDDEN:
+				_problem("hidden", a.id, t)
+			if talking and focus != null and focus.on:
+				var soft: float = focus.blur_at(space.scale_at(a.z), camera.zoom / camera.widest())
+				if soft > SOFT_TALKER:
+					_problem("soft", a.id, t)
 		if not talking:
 			continue
 		var head: Variant = _head_screen(a.id)
@@ -1167,6 +1182,13 @@ func _check_step() -> void:
 			var share: float = a.head.face_height * float(a.views[a.view]["k"]) * space.scale_at(a.z) * camera.zoom / pic.y
 			if share < FACE_MIN:
 				_problem("small_face", a.id, t)
+	# the focus pulled onto a hero who cannot be seen: the picture goes soft with nothing sharp in it
+	if focus != null and focus.on and focus.target is String and actors.has(focus.target) and not focus.pulling():
+		var ft: Actor = actors[focus.target]
+		var fh: Variant = _head_screen(ft.id)
+		if ft.out != 0.0 or fh == null or not Rect2(Vector2.ZERO, camera.screen).has_point(fh + Vector2(0.0, 0.08 * camera.screen.y)) \
+				or _piece_cover(ft) >= COVER_HIDDEN:
+			_problem("focus_hidden", ft.id, t)
 	if step_no >= int(seconds * 60.0):
 		for line: Dictionary in _waiting:              # waited for something that never happened
 			_problem("never", str(line.get("who", "")) + " " + str(line["after"]), t)
@@ -1176,6 +1198,38 @@ func _check_step() -> void:
 		print("CHECK " + JSON.stringify({"seconds": seconds, "problems": out}))
 		checking = false
 		get_tree().quit()
+
+
+## --check: how much of a hero's head (a share, 0..1) the set pieces drawn IN FRONT of it cover, by the pieces' own
+## opaque pixels (a coat rack covers only where it is drawn), on a grid over the head as the camera shows it.
+func _piece_cover(a: Actor) -> float:
+	var hb: Rect2 = _head_box(a)
+	var to_screen: Transform2D = camera.transform() * _slide(space.scale_at(a.z))
+	var mine: int = a.layer.layer
+	var front: Array = []
+	for id: String in _piece_nodes:
+		var pn: Dictionary = _piece_nodes[id]
+		if pn.has("image") and (pn["layer"] as CanvasLayer).layer > mine and pn["image"] != null:
+			front.append(pn)
+	if front.is_empty():
+		return 0.0
+	var n := 7
+	var hit := 0
+	for i in n:
+		for j in n:
+			var p: Vector2 = to_screen * (hb.position + hb.size * Vector2((i + 0.5) / n, (j + 0.5) / n))
+			for pn: Dictionary in front:
+				var q: Vector2 = (camera.transform() * _slide(_piece_scale(pn["pc"]))).affine_inverse() * p
+				var r: Rect2 = pn["rect"]
+				if not r.has_point(q):
+					continue
+				var img: Image = pn["image"]
+				var uv: Vector2 = (q - r.position) / r.size
+				var px := Vector2i(clampi(int(uv.x * img.get_width()), 0, img.get_width() - 1), clampi(int(uv.y * img.get_height()), 0, img.get_height() - 1))
+				if img.get_pixelv(px).a > 0.5:
+					hit += 1
+					break
+	return float(hit) / float(n * n)
 
 
 func _problem(kind: String, who: String, t: float) -> void:
@@ -1533,7 +1587,8 @@ func _head_screen(id: String) -> Variant:
 	if a == null or a.out != 0.0:
 		return null
 	var hb: Rect2 = _head_box(a)
-	return camera.transform() * Vector2(hb.get_center().x, hb.position.y)
+	# (as the hero's layer is drawn: with its depth's slide, which the focus turns on: engine/_place_layers)
+	return camera.transform() * _slide(space.scale_at(a.z)) * Vector2(hb.get_center().x, hb.position.y)
 
 
 ## A hero off the stage: beyond its edge (a.out), not drawn.
@@ -1876,7 +1931,7 @@ func _add_piece(pd: Dictionary) -> void:
 	# "bias": the order among things at the SAME depth (less = in front): a lamp on a desk shares the desk's depth
 	# and is drawn over it, so a hero is either in front of the desk and all on it, or behind them all
 	pieces.append({"id": pd.get("id", ""), "layer": layer, "z": z, "bias": float(pd.get("bias", 0.25))})
-	_piece_nodes[pd.get("id", "")] = {"holder": holder, "sprite": s, "rect": rect}
+	_piece_nodes[pd.get("id", "")] = {"holder": holder, "sprite": s, "rect": rect, "image": image, "layer": layer, "pc": pieces[-1]}
 	# "frames": the piece's drawing is several, shown in turn (a flame, a flag: engine/frames.gd)
 	var reel: Variant = Frames.reel(s, _scene_file(pd["image"]), image, pd.get("frames"))
 	if reel != null:
@@ -2001,6 +2056,24 @@ func _actor_box(a: Actor) -> Rect2:
 	return Rect2(Vector2(soles.x - 0.5 * w, top), Vector2(w, soles.y - top))
 
 
+## "knees": the heroes from the head to the knees, with room for the arms spread out (a gesture is seen whole).
+func _knees_box(who: Array) -> Rect2:
+	var all := Rect2()
+	for a: Actor in who:
+		var b: Rect2 = _actor_box(a)
+		all = b if all.size == Vector2.ZERO else all.merge(b)
+	return _knees_of(all, who)
+
+
+## A box of standing heroes cut at the knees and widened to the arms' reach.
+func _knees_of(box: Rect2, who: Array) -> Rect2:
+	var reach := 0.0                     # (from the body's middle: the hands at the sides and a gesture of the forearm)
+	for a: Actor in who:
+		reach = maxf(reach, ARM_ROOM * a.arm * space.scale_at(a.z))
+	var grow: float = maxf(reach - 0.5 * _actor_box(who[0]).size.x, 0.0)
+	return Rect2(box.position - Vector2(grow, 0.0), Vector2(box.size.x + 2.0 * grow, KNEES * box.size.y))
+
+
 func _head_box(a: Actor) -> Rect2:
 	var head: Rect2 = a.motion._world_box("head")
 	return Rect2(space.transform_at(a.z) * head.position, head.size * space.scale_at(a.z))
@@ -2043,6 +2116,8 @@ func _camera_goal() -> Array:
 			f = camera.frame(hb, 0.42, 0.2)
 		"medium":
 			f = camera.frame(Rect2(box.position, Vector2(box.size.x, 0.62 * box.size.y)), 0.86, 0.08)
+		"knees":
+			f = camera.frame(_knees_box(who), 0.9, 0.06)
 		"two":
 			f = camera.frame(box.grow_individual(0.25 * box.size.y, 0.0, 0.25 * box.size.y, 0.0), 0.8, 0.1)
 		_:
@@ -2062,7 +2137,7 @@ func _camera_goal() -> Array:
 				var b: Rect2 = _actor_box(a)
 				b.position -= (space.scale_at(a.z) - 1.0) * (c - world * 0.5)
 				seen = b if seen.size == Vector2.ZERO else seen.merge(b)
-			var g: Array = camera.frame(seen.grow_individual(0.25 * seen.size.y, 0.0, 0.25 * seen.size.y, 0.0), 0.8, 0.1) 					if kind == "two" else camera.frame(seen, 0.78, 0.1)
+			var g: Array = camera.frame(seen.grow_individual(0.25 * seen.size.y, 0.0, 0.25 * seen.size.y, 0.0), 0.8, 0.1) 					if kind == "two" else (camera.frame(_knees_of(seen, who), 0.9, 0.06) if kind == "knees" else camera.frame(seen, 0.78, 0.1))
 			c += (g[0] - c) / s_max
 			f[1] = g[1]
 		f[0] = c

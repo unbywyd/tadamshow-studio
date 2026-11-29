@@ -53,4 +53,10 @@ def run_check(scene_dir: Path, seconds: float, timeout: float = 600) -> dict | N
 
 WORDS = {"never": "an 'after' line never got its moment: what it waits for did not happen before the end",
          "offscreen": "talks off the picture", "back": "talks with its back to us: the face is not seen",
-         "small_face": "the recorded face is smaller than 12% of the picture: bring the camera closer"}
+         "small_face": "the recorded face is smaller than 12% of the picture: bring the camera closer",
+         "covered": "talks with its face behind a set piece: move the hero (x, depth) out from behind it",
+         "soft": "talks out of focus: keep the focus on the one who speaks until the line ends",
+         "hidden": "stands in the shot hidden behind a set piece: move it where it is seen, or take it out",
+         "focus_hidden": "the focus is on a hero who is not seen (behind a set piece or off the picture)"}
+# what each engine finding is: the rest are errors
+LEVELS = {"hidden": "warning"}

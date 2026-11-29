@@ -10,6 +10,8 @@ extends RefCounted
 ##   { "camera": "wide" }                            the whole stage, as much as the window shape allows
 ##   { "camera": "full", "on": "loaf" }              the hero head to feet
 ##   { "camera": "medium", "on": "loaf" }            the hero from the head to the thighs
+##   { "camera": "knees", "on": "loaf" }             the hero from the head to the knees, room for the arms: a gesture is
+##                                                   seen whole (an older engine shows it as "full")
 ##   { "camera": "close", "on": "loaf" }             the face
 ##   { "camera": "two", "on": ["loaf", "granny"] }   both heroes in the picture
 ##   "time": 0.8   seconds the move takes (a slow push in: 3; 0 = a cut). The camera stays on a hero that walks.

@@ -18,10 +18,14 @@
 |---|---|---|
 | `wide` | the whole stage | — |
 | `full` | the hero head to feet | a cast key |
-| `medium` | the hero from the head to the thighs | a cast key |
+| `knees` | the hero from the head to the knees, room for the hands: **the default for a hero who speaks** | a cast key, or `["a", "b"]` |
+| `medium` | the hero from the head to the thighs (the hands at the very edge) | a cast key |
 | `close` | the face | a cast key |
 | `two` | both heroes in the picture | `["a", "b"]` |
 | `shake` | a jolt on top of whatever is shown (`power`, `time`) | — |
+
+`close` only for a hit (the punchline) or the blurred head of an over-the-shoulder: a hero filmed close all the time
+loses the hands and every gesture. A plan in recipes ([plan.md](plan.md)) keeps this by itself.
 
 A line: `{ "at": 0.2, "camera": "close", "on": "cow", "time": 3 }` — at 0.2 s start moving to a close-up of the
 cow over 3 s (a slow push-in; `time: 0` is a cut). `"roll": -6` tilts the picture (an uneasy moment).
@@ -38,7 +42,8 @@ cow over 3 s (a slow push-in; `time: 0` is a cut). `"roll": -6` tilts the pictur
 - **Focus** (depth of field): `focus` on the shot turns it on and says what is sharp at the start: `{ "on": "cow",
   "aperture": 1.0, "back": 0.4 }` (`aperture`: how shallow, 0 = everything sharp; `back`: how deep the background
   sits, smaller = softer). **The focus can move during the shot** with a camera line: `{ "phrase": 2, "focus":
-  "det", "time": 0.5 }` pulls it onto the hero `det` (a cast key) in 0.5 s; `"focus": "back"` onto the
+  "det", "time": 0.5 }` pulls it onto the hero `det` (a cast key) in 0.5 s (a `phrase` always counts the
+  phrases of the shot's SPEAKER, whoever the line moves); `"focus": "back"` onto the
   background, a number onto a depth (1 = the front edge); `{ "at": 3, "aperture": 1.6, "time": 1 }` makes it
   shallower. A focus on a hero stays on it while the hero walks.
 
@@ -52,7 +57,7 @@ cow over 3 s (a slow push-in; `time: 0` is a cut). `"roll": -6` tilts the pictur
 | From above | 1 | phone high | `roll` +7 → +3 |
 | Diagonal from the depth | 1 | into the lens | the hero walks from the far corner towards us, face to us; wide → medium; `focus` on the hero follows it |
 | Turn and whip | 2 | mark → lens; the other listens | close; after the word a whip to the other hero in 0.16 s |
-| Two in depth | 2 | near: at the mark; far: listens | near sharp, far soft; after the phrase the focus goes to the far one's reaction: `{ "phrase": 2, "focus": "<far key>", "time": 0.5 }` (the line needs `phrases: 2`) |
+| Two in depth | 2 | near: at the mark; far: listens | near sharp, far soft; when the line ENDS the focus goes to the far one's reaction: `{ "phrase": <the line's last phrase>, "end": true, "focus": "<far key>", "time": 0.5 }` (never in the middle of the line: the one who speaks stays sharp) |
 | Pause and hit | 1 | into the lens, 2 s silent | `full` (or `wide`), the shot's `lead: 2`; on the first word (`phrase: 1`) a push-in to `close` in 0.12 s and a `shake` (power 0.3–0.5) |
 | Group portrait | 3 | all listen | three facing us, wide, slow push-in |
 
@@ -93,5 +98,8 @@ the shared gloves, the same on every hero; `gloves` picks the pair: `glove` plai
 - `tadam frames <ep> --shot sh3 --at 1.5` — one exact frame.
 - `--board-preview` — the site's look: a flat placeholder where the recorded face will show, the head grown as the
   site grows it. Use it before showing framing to the person.
-- `tadam check <ep> --engine` — also plays every shot through in the engine (catches a hero talking off the
-  picture, a face too small for the frame).
+- `tadam check <ep> --engine` — also plays every shot through in the engine and reports what only a played shot
+  shows: a hero talking off the picture or with a face too small (`engine_offscreen`, `engine_small_face`), talking
+  with the face behind a set piece (`engine_covered`), talking out of focus (`engine_soft`: keep the focus on the
+  one who speaks until the line ends), a focus pulled onto a hero nobody sees (`engine_focus_hidden`), and, as a
+  warning, a hero standing in the shot hidden behind a piece (`engine_hidden`). Run it before you show the person.

@@ -37,7 +37,7 @@ HERO_KEYS = {"who", "do", "side", "energy", "speed", "duration", "height", "item
 OVER_KEYS = {"title", "subtitle", "flash", "confetti", "grade", "sound", "volume", "music", "camera", "on", "zoom",
              "roll", "power", "focus", "aperture", "x", "y", "frames", "piece"}
 KNOWN = TIME_KEYS | HERO_KEYS | OVER_KEYS
-CAMERAS = {"wide", "full", "medium", "close", "two", "shake"}
+CAMERAS = {"wide", "full", "knees", "medium", "close", "two", "shake"}
 TURNS = {"left", "right", "front", "back"}
 STYLES = {"walk", "run", "sneak", "waddle", "march", "drunk", "skip"}
 PLACES = {"down", "hips", "wave", "up", "wag", "wide", "beckon", "point", "chest", "rub", "show", "shoo"}

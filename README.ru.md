@@ -90,6 +90,7 @@ tadam hero make cow "a calm brown cow in a raincoat"   # кукла: рисуе�
 tadam new set barn                                # sets/barn/kit.json: опишите комнату и мебель
 tadam set make barn                               # декорация: рисует ВАШИМ ключом, пишет set.json
 tadam new episode 1 --cast cow=cow                # episodes/1/script.json (сценарий версии 2)
+tadam plan 1 [--recipes]                          # episodes/1/plan.json (планы-приёмы) -> script.json
 tadam check 1                                     # что не так, простыми словами, и длина серии;
                                                   # выход 1 при ошибках; --json; --verbose — и заметки info
 tadam frames 1 --sheet                            # один PNG: середина каждого плана с подписью (смотрит Claude)
