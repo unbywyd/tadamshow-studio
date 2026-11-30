@@ -136,7 +136,8 @@ def test_paths_the_server_refuses(path):
 
 @pytest.mark.parametrize("path", ["world.json", "sources.json", "cover.jpg", "heroes/cow/hero.json",
                                   "heroes/cow/puppet/parts/head.open.png", "sets/barn/far/city.png",
-                                  "media/music/theme.mp3", "episodes/12/episode.json", "episodes/3/cover.webp"])
+                                  "media/music/theme.mp3", "episodes/12/episode.json", "episodes/3/cover.webp",
+                                  "episodes/1/plan.json"])
 def test_paths_the_server_takes(path):
     assert folder.why_not(path) is None
 

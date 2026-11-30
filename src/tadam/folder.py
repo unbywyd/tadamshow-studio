@@ -8,7 +8,9 @@ place of the layout:
     heroes/<slug>/hero.json · heroes/<slug>/puppet/** (png, webp, json; at most 3 levels inside puppet/)
     sets/<slug>/** (png, webp, jpg, jpeg, json)
     media/** (png, webp, jpg, jpeg, mp3, wav, ogg)
-    episodes/<n>/script.json · episodes/<n>/episode.json · episodes/<n>/cover.<png|webp|jpg|jpeg>
+    episodes/<n>/script.json · episodes/<n>/episode.json · episodes/<n>/plan.json · episodes/<n>/cover.<png|webp|jpg|jpeg>
+    (plan.json: the episode in recipes, `tadam plan` makes script.json of it; on the site a person's own version of
+    the episode starts from it)
 
 Everything else stays on this computer and is never sent: .tadam/ (the kit's own working files: check pictures,
 logs, raw downloads), hidden files, notes, `<file>.server` copies left by a pull, and working files an older kit
@@ -102,7 +104,7 @@ def _placed(segs: list[str], kind: str) -> bool:
     if top == "media" and len(segs) <= 5:
         return kind in IMAGES or kind in SOUNDS
     if top == "episodes" and re.match(r"^[1-9][0-9]{0,3}$", a) and len(segs) == 3:
-        return b in ("script.json", "episode.json") or bool(re.match(r"^cover\.(png|webp|jpe?g)$", b or ""))
+        return b in ("script.json", "episode.json", "plan.json") or bool(re.match(r"^cover\.(png|webp|jpe?g)$", b or ""))
     return False
 
 
