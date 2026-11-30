@@ -325,7 +325,8 @@ func _ready() -> void:
 	Puppet.pin_style = str(spec.get("pins", "dot"))      # "peg": the shared wooden peg on every bend; "knot"
 	Puppet.glove_set = str(spec.get("gloves", "glove"))   # the shared glove set (engine/hands/<set>), "hands": "glove"
 	var hc: String = str(spec.get("hand_color", ""))         # the 3D hands' colour, "rrggbb" (default dark grey)
-	Puppet.HAND3D.color = Color.html("#" + hc) if hc.length() == 6 and hc.is_valid_hex_number() else Color(0.2, 0.2, 0.22)
+	Puppet.HAND3D.soft = hc.length() == 6 and hc.is_valid_hex_number()
+	Puppet.HAND3D.color = Color.html("#" + hc) if Puppet.HAND3D.soft else Color(0.2, 0.2, 0.22)
 	Puppet.leather = float(spec.get("leather", 1.0))     # below 1: lit-through leather (a shadow theatre)
 	Puppet.hand_style = "" if hs == "drawn" else hs
 	VideoHead.loop = bool(spec.get("clip_loop", true))

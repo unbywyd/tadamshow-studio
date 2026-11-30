@@ -790,6 +790,8 @@ func _lowest(it: Item) -> float:
 ## The middle of a closed fist, world (or of the open hand if it has no fist drawing).
 func _fist(mo: Object, hand: String) -> Vector2:
 	var p: Object = mo.puppet.parts[hand]
+	if p.h3d != null:          # a real 3D fist: its middle, below the wrist along the hand (not the picture's middle)
+		return p.node.to_global(Vector2(0.0, p.h3d.FIST_Y * p.h3d.k))
 	var sk: Dictionary = p.skins.get(mo.puppet.grip_skin(hand), {})
 	if sk.is_empty():
 		return p.node.to_global(p.center)

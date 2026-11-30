@@ -9,6 +9,7 @@ const W := 380                    # the picture at scale 1, px (the hand is draw
 const H := 380
 const PPM := 900.0                # px per metre of the model at scale 1
 const WRIST_Y := 190.0            # the wrist this far below the top of the picture, px at scale 1
+const FIST_Y := 0.06 * 900.0        # the middle of the closed fist below the wrist, px at scale 1 (what holds)
 const WRIST_W := 0.065            # the model's wrist width, metres (its cuff, for the sleeve rule)
 
 const FINGERS := {
@@ -59,6 +60,8 @@ var rest: Dictionary = {}
 var k := 1.0
 ## the colour of the hand (a scene's "hand_color": [r, g, b], 0..1): gloves of the world's look
 static var color := Color(0.2, 0.2, 0.22)
+## a world's own colour is lit softly, so it reads as the colour it is (a cream glove, not a white one)
+static var soft := false
 static var DEBUG := OS.get_environment("TADAM_HAND_DEBUG") == "1"   # (every pose printed)
 var look := "?"
 var across := false            # (a hand across the body, on the chest: its back to us)
@@ -106,13 +109,13 @@ func _init(left: bool, scale_k: float) -> void:
 	var light := DirectionalLight3D.new()
 	vp.add_child(light)
 	light.look_at_from_position(back * 1.0 + Vector3(0, 0.8, 0.5), Vector3.ZERO, Vector3.UP)
-	light.light_energy = 2.2
+	light.light_energy = 1.1 if soft else 2.2
 	var we := WorldEnvironment.new()
 	var e := Environment.new()
 	e.background_mode = Environment.BG_CLEAR_COLOR
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = Color(1, 1, 1)
-	e.ambient_light_energy = 0.35
+	e.ambient_light_energy = 0.75 if soft else 0.35
 	we.environment = e
 	vp.add_child(we)
 	var cam := Camera3D.new()
