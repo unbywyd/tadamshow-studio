@@ -53,8 +53,9 @@ episodes/<n>/cover.png     optional
 - `langs`: every published text must exist in each language (`text_missing_lang`).
 - `props`: the things heroes hold (a shot's `"prop"`): each picture of `media/` (a transparent .png) is a THING of the
   engine in the hero's fist (engine/items.gd). `fit`: its longest side in the hero's arm lengths (default 0.5);
-  `grip`: the point the fist holds, `[x, y]` shares of the picture (a cup by its handle, a lantern by its ring, a
-  suitcase by its handle, a letter or a photo by its top edge: what is gripped at a side hides behind the sleeve);
+  `grip`: the point the fist holds, `[x, y]` shares of the picture: a thing with a handle hangs from it (a cup, a
+  lantern by its ring, a suitcase); a flat thing is clasped at its edge halfway down (a newspaper, a letter, a folder:
+  `[0.12, 0.5]`) and a bottle round its middle, so it stays at the height of the fist instead of hanging below it;
   `hold`: `keep` stays as drawn (a cup, a lantern, a bag), `hand` goes on from the fist and turns with it: draw it
   UPRIGHT, its working end at the top (a magnifier lens up, a revolver barrel up: in a hanging hand it points down),
   `level`, `both` (two hands), `palm`, or degrees; `hand` left / right. Make props LARGER than life (a cup 0.38):
