@@ -10,6 +10,7 @@ const H := 380
 const PPM := 900.0                # px per metre of the model at scale 1
 const WRIST_Y := 190.0            # the wrist this far below the top of the picture, px at scale 1
 const FIST_Y := 0.06 * 900.0        # the middle of the closed fist below the wrist, px at scale 1 (what holds)
+const FINGERS_FROM := 0.9           # the fingers drawn over a clasped thing start this share of FIST_Y below the wrist
 const WRIST_W := 0.065            # the model's wrist width, metres (its cuff, for the sleeve rule)
 
 const FINGERS := {

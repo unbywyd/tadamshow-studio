@@ -56,6 +56,8 @@ const GRAVITY := 2900.0       # stage px / s^2 (a hero 0.34 of the stage is abou
 const BLEND := 0.12           # seconds a taken item takes to settle into the fist
 const REST_SPEED := 30.0      # px/s: slower than this on the floor, it lies still
 const WALL := 30.0            # px from the side of the stage
+const CLASP_TILT := 18.0      # degrees a thing CLASPED round its middle (a bottle, a newspaper) leans, its top toward the body
+const CLASP_FROM := 0.2       # a grip this far down the picture or more is a clasp; above it, the thing hangs from a handle
 
 class Item:
 	var id := ""
@@ -502,6 +504,8 @@ func _let_go(it: Item) -> void:
 	for hand: String in it.hands:
 		mo.holding.erase(hand)
 		mo.hold_low.erase(hand)
+		if mo.puppet.parts[hand].fingers != null:
+			mo.puppet.parts[hand].fingers.visible = false
 		mo.carry_spec.erase("arm_" + hand.right(1))
 		mo.puppet.release_skin(hand)
 		var ch: String = "arm_" + hand.right(1)
@@ -560,6 +564,17 @@ func _held(it: Item, dt: float) -> void:
 		want_rot = PI * 0.5 * outward
 	elif hold is float or hold is int:
 		want_rot = deg_to_rad(float(hold)) * outward
+	elif _clasped(it) and mo.view != "side":
+		# clasped round its middle in a hanging hand, it leans a little, its top toward the body (the owner, 30.11):
+		# it reads as held, and its top never goes up the sleeve
+		var hand2: Object = mo.puppet.parts[it.hands[0]]
+		var down: float = (hand2.node.global_transform.basis_xform(Vector2(0.0, 1.0))).normalized().y
+		if down > 0.6:
+			want_rot = -deg_to_rad(float(it.def.get("tilt", CLASP_TILT))) * outward
+	if _clasped(it):
+		var fh: Object = mo.puppet.parts[it.hands[0]]
+		if fh.fingers != null:
+			fh.fingers.visible = true                   # the fingers over it (puppet.gd: a 3D hand's fist)
 	# the bulk of a thing held at its edge (a mug by its handle) is INWARD, toward the body, its handle in the fist
 	# on the outer side (as a mug is carried; bulk outward read as a mug held inside out). In profile: forward.
 	var bulk_to: float = outward if mo.view == "side" else -outward
@@ -815,7 +830,16 @@ func _z(mo: Object, hand: String, it: Item = null) -> int:
 	# (under the lower of the two: a hand drawn on a layer below its forearm still closes OVER the handle)
 	var fore: Object = mo.puppet.parts.get("forearm_" + hand.right(1))
 	var hz: int = mo.puppet.parts[hand].z
+	if it != null and _clasped(it):
+		return hz              # clasped round its middle: in FRONT of the fist (drawn after it), still under the sleeve
 	return mini(fore.z, hz) - 1 if fore != null else hz - 1
+
+
+## Held round its middle in one hand (a bottle, a newspaper), not hanging from a handle: "keep" with its grip well
+## down the picture.
+func _clasped(it: Item) -> bool:
+	var hold: Variant = it.def.get("hold", "keep")
+	return hold is String and hold == "keep" and it.hands.size() == 1 and it.grip.y >= CLASP_FROM
 
 
 ## How far in front of the body's point a thing held in both hands is carried in profile (to its middle): clear of

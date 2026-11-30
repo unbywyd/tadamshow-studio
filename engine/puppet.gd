@@ -33,6 +33,7 @@ class Part:
 	var sprite: Sprite2D
 	var h3d = null               # a real 3D hand in place of the drawn glove (TADAM_HANDS_3D=1, trial)
 	var over: Sprite2D            # a glove: the hand below its cuff, drawn OVER the sleeve (the cuff stays under it)
+	var fingers: Sprite2D         # a 3D hand: its fist's curled fingers again, OVER a thing it clasps (items.gd shows it)
 	var pivot: Vector2            # that joint in sheet coords (joint.at; origin for the root)
 	var rest: Vector2             # that joint in puppet space in the rest pose
 	var z := 0
@@ -568,6 +569,20 @@ func _hand_3d(p: Part, part_name: String) -> bool:
 	p.skin = ""
 	p.sprite.texture = tex
 	p.sprite.position = pos
+	# the curled fingers of the fist once more, over a thing clasped round its middle (a bottle, a newspaper): the
+	# thing then lies between the back of the hand and the fingers (the owner, 30.11: «не спереди, а сзади руки»)
+	var cut: float = (HAND3D.WRIST_Y + HAND3D.FIST_Y * HAND3D.FINGERS_FROM) * k
+	p.fingers = Sprite2D.new()
+	p.fingers.name = "fingers"
+	p.fingers.centered = false
+	p.fingers.texture = tex
+	p.fingers.region_enabled = true
+	p.fingers.region_rect = Rect2(0.0, cut, HAND3D.W * k, HAND3D.H * k - cut)
+	p.fingers.position = pos + Vector2(0.0, cut)
+	p.fingers.texture_filter = p.sprite.texture_filter
+	p.fingers.z_index = p.z + 1
+	p.fingers.visible = false
+	p.node.add_child(p.fingers)
 	# the helper points: what holds (the middle of the palm) and the fingertips
 	var palm_y: float = 0.09 * HAND3D.PPM * k
 	var tip_y: float = 0.18 * HAND3D.PPM * k
