@@ -136,7 +136,7 @@ def build_parser() -> argparse.ArgumentParser:
                                      "(exit 1 on errors; direction notes say what the film lacks)")
     pl_.add_argument("episode")
     pl_.add_argument("--json", action="store_true", help="print the notes as JSON")
-    pl_.add_argument("--recipes", action="store_true", help="list the recipes and this world's spots, write nothing")
+    pl_.add_argument("--recipes", action="store_true", help="list the recipes and this world's spots and props, write nothing")
 
     ck = sub.add_parser("check", help="check the world and its scripts (exit 1 on errors)")
     ck.add_argument("episode", nargs="?", help="one episode (default: all)")
@@ -397,7 +397,7 @@ def cmd_plan(a) -> int:
                            "the frame": list(recipes.FRAME_RECIPES)},
                "spots": {k: (v.get("about") or {}).get("ru", "") if isinstance(v.get("about"), dict) else str(v.get("about") or "")
                          for k, v in e.spots().items()},
-               "set": e.set_slug, "cast": e.cast, "sounds": sorted(e.sounds)}
+               "props": e.props(), "set": e.set_slug, "cast": e.cast, "sounds": sorted(e.sounds)}
         _out(json.dumps(out, ensure_ascii=False, indent=1))
         return 0
     ok, notes = recipes.write(w, a.episode)

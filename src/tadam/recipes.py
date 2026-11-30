@@ -145,6 +145,19 @@ class Expander:
         self.notes.append(Note(level, where, msg))
 
     # ------------------------------------------------------------------ places of the set
+    def props(self) -> dict:
+        """The props heroes can hold (`"prop"` of a shot): every picture of media/, with its words from world.json
+        `props` (a picture without words is listed by its name)."""
+        defs = self.w.world_json().get("props") or {}
+        media = self.w.root / "media"
+        out = {}
+        for f in sorted(media.rglob("*")) if media.is_dir() else []:
+            if f.suffix.lower() in (".png", ".webp") and f.is_file():
+                name = f.relative_to(media).as_posix()
+                about = (defs.get(name) or {}).get("about") if isinstance(defs.get(name), dict) else None
+                out[name] = (about or {}).get("ru", "") if isinstance(about, dict) else ""
+        return out
+
     def spots(self) -> dict:
         out = {"room": {"from": [0.42, 0.45, 1.6], "to": [0.56, 0.44, 1.85], "parallax": True}}
         for pid, p in self.pieces.items():
@@ -540,7 +553,13 @@ class Expander:
         if fn(out, p, where) is False:
             return None
         if p.get("prop") and out.get("actors"):
-            out["actors"][0]["prop"] = p["prop"]
+            # in the hand of the one who speaks (or `who`, or `holder`): a picture of media/, held as world.json says
+            if not (self.w.root / "media" / str(p["prop"])).is_file():
+                self.note("error", where, f'no prop "{p["prop"]}" in media/ (`tadam plan --recipes` lists them)')
+            line = (self.plan.get("lines") or {}).get(p.get("say")) or {}
+            who = p.get("holder") or line.get("who") or (p.get("who") if isinstance(p.get("who"), str) else None)
+            holder = next((a for a in out["actors"] if a.get("id") == who), out["actors"][0])
+            holder["prop"] = p["prop"]
         if p.get("about"):
             out["about"] = str(p["about"])
         return out

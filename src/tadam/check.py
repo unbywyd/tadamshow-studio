@@ -173,6 +173,11 @@ class _Run:
         elif not any(exact(w.root, c) == "ok" for c in COVERS):
             self.add("cover_missing", "cover.png", "no cover picture yet (cover.png, .jpg or .webp, vertical): "
                                                    "`tadam cover` makes one from a frame")
+        props = data.get("props") if isinstance(data.get("props"), dict) else {}
+        for name, pd in props.items():               # how the props of media/ are held: each names a real picture
+            self.media("world.json", f"props.{name}", name)
+            if isinstance(pd, dict) and "about" in pd:
+                self.texts("world.json", f"props.{name}.about", pd["about"], required=False)
 
     def puppet_names(self):
         """The server keys a world's puppets by meta.json "name": two heroes with one name cannot both be pushed."""

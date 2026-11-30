@@ -7,7 +7,7 @@ the heroes stand, the camera and its moves, the focus, the gaze marks and the te
 The result is an ordinary script: the server and the site know nothing of plans (`plan.json` stays on this computer).
 
 ```
-tadam plan <n> --recipes      the recipes, this world's spots (places to show), cast and sounds
+tadam plan <n> --recipes      the recipes, this world's spots (places to show), props, cast and sounds
 tadam plan <n>                plan.json -> script.json and the title of episode.json; exit 1 on an error
 tadam check <n> --engine      then the usual check, and tadam frames <n> --sheet to look
 ```
@@ -59,7 +59,8 @@ With a line (`say`: a line id; every line is said in exactly one shot):
 
 Options: `"do"`: an action of the speaker (`portrait`, `two`); `"react"`: an action of the listener after the line
 (`two`, `whip`, `past_to_listener`); `"mirror": true` flips a two-hero recipe left to right; `"prop"`: a picture of
-`media/` in the hand.
+`media/` in the speaker's hand (or `who`'s; `"holder"` names another); `tadam plan --recipes` lists the world's props
+with their words. A thing the story names and a hero has: put it in the hand.
 
 Without words (they make the rhythm: deadpan lives in silence):
 

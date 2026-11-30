@@ -36,7 +36,7 @@ lasts that plus 0.4 s) and cut into `phrases` parts by its sentences (or evenly 
 - `seconds`: the length of a shot with no line (a place, a thing, a card). A shot with a line lasts the line.
 - `actors`: who stands where (1–3 heroes; none for a shot of a place or a thing): `id`, `x` (0 left … 1 right),
   `depth` (0 front … 1 far), `near` (closer than the front edge: over-the-shoulder), `height`, `at` (a named point
-  of the set), `prop` (a picture from `media/` in the hero's hand).
+  of the set), `prop` (a picture from `media/` in the hero's hand, held as world.json `props` says).
 - `focus`: `{ "on": "<cast key>", "aperture": 1.0, "back": 0.4 }` — depth of field.
 - `camera`: the shot's timeline: framings from the catalogue (`{ "at": 0, "camera": "close", "on": "cow",
   "time": 3 }`) and engine lines (`{ "at": 1.2, "who": "cow", "do": "nod" }`). See

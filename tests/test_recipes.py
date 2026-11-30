@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from tadam import cli, doctor, recipes
+from tadam import check, cli, doctor, recipes
 from tadam.world import World, read_json, write_json
 
 needs_godot = pytest.mark.skipif(doctor.find_godot(doctor.System())[0] is None, reason="Godot 4.7 is not installed")
@@ -136,3 +136,37 @@ def test_a_planned_episode_passes_the_engine_check(world, capsys):
     assert cli.main(["--world", str(world), "plan", "2"]) == 0
     capsys.readouterr()
     assert cli.main(["--world", str(world), "check", "2", "--engine"]) == 0, capsys.readouterr().out
+
+
+def test_props_are_held_as_world_json_says(world, capsys):
+    """world.json `props`: the size, grip and angle of a picture of media/ in a hand, the same in the kit as on the
+    server (resolve.ts); a prop with no words gets the defaults; a plan's prop goes into the speaker's hand."""
+    from tadam import resolve
+    w = World(world)
+    (w.root / "media" / "props").mkdir(parents=True, exist_ok=True)
+    src = next((w.root / "sets" / "barn").glob("*.png"))
+    for n in ("cup", "key"):
+        (w.root / "media" / "props" / f"{n}.png").write_bytes(src.read_bytes())
+    wj, _ = read_json(w.root / "world.json")
+    wj["props"] = {"props/cup.png": {"about": {"ru": "чашка"}, "length": 0.3, "grip": 0.9, "angle": 180},
+                   "props/gone.png": {"length": 0.5}}
+    write_json(w.root / "world.json", wj)
+    cup = resolve.prop_def(w, "props/cup.png")
+    assert (cup["length"], cup["grip"], cup["angle"], cup["hand"]) == (0.3, 0.9, 180, "right")
+    key = resolve.prop_def(w, "props/key.png")
+    assert (key["length"], key["grip"], "angle" in key) == (1.0, 0.7, False)
+    # the check: a props entry names a picture that is not there
+    issues = check.check_world(w.root)
+    assert any(i.code == "media_missing" and "props.props/gone.png" in i.where for i in issues), issues
+    # a plan's prop: in the hand of the one who speaks; an unknown one is an error
+    p = good_plan()
+    p["shots"][6]["prop"] = "props/cup.png"                    # s3: looks_down, det says det-2
+    p["shots"][5]["prop"] = "props/moon.png"
+    script, notes = recipes.expand(p, w, "2", SOUNDS)
+    s3 = next(s for s in script["shots"] if s["id"] == "s3")
+    assert [a.get("prop") for a in s3["actors"] if a["id"] == "det"] == ["props/cup.png"]
+    assert any('no prop "props/moon.png"' in n.message for n in notes if n.level == "error")
+    # the writer sees the props with their words
+    assert cli.main(["--world", str(world), "plan", "2", "--recipes"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["props"]["props/cup.png"] == "чашка" and out["props"]["props/key.png"] == ""

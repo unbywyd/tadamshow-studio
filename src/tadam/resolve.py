@@ -113,6 +113,21 @@ def _set_part(world: World, slug: str) -> tuple[dict, list[str]]:
     return out, bad
 
 
+PROP_LENGTH, PROP_GRIP = 1.0, 0.7      # a held prop world.json says nothing of (the server's resolve.ts: the same)
+
+
+def prop_def(world: World, name: str) -> dict:
+    """The engine's prop for a picture of media/: how it is held comes from world.json `props` (size in arm lengths,
+    grip, angle, hand), the defaults otherwise."""
+    pd = (world.world_json().get("props") or {}).get(name)
+    pd = pd if isinstance(pd, dict) else {}
+    d = {"image": world.media(name).as_posix(), "hand": pd.get("hand", "right"),
+         "length": pd.get("length", PROP_LENGTH), "grip": pd.get("grip", PROP_GRIP)}
+    if "angle" in pd:
+        d["angle"] = pd["angle"]
+    return d
+
+
 def shot_scene(world: World, script: dict, shot: dict, lang: str = "ru",
                narration_seconds: float | None = None) -> dict:
     """The engine scene of one shot."""
@@ -148,8 +163,7 @@ def shot_scene(world: World, script: dict, shot: dict, lang: str = "ru",
         elif a.get("near") is False:
             d.pop("near", None)
         if is_safe_name(a.get("prop")):
-            d["props"] = {"prop": {"image": world.media(a["prop"]).as_posix(), "hand": "right", "length": 1.0,
-                                   "grip": 0.7}}
+            d["props"] = {"prop": prop_def(world, a["prop"])}
             lines.append({"at": 0, "who": hid, "show": "prop"})
         if hid == speaker and speech:
             d["speech"] = speech        # a line with no recording: the painted mouth moves in these phrases
