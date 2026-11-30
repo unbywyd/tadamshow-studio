@@ -43,7 +43,6 @@ extends Node2D
 ##                                     plain black, "piying_red", "piying_black", "piying_black_long" with a pattern)
 ##            | "stump" | "one" | "none" | "drawn": no fingers (the top of the painted hand rounded off); the painted
 ##            hand only; none; as painted (puppet.gd)
-##   "hand_color": "e8dcc6" | "auto"   the 3D hands' colour, rrggbb, or each hero's painted hand's ("hands": "glove" draws real 3D hands: hand3d.gd)
 ##   "items": [{ "id", "card", "x", "held": {"who", "hand"}, "def": {...} }]   THINGS (items.gd): `def` = the card's
 ##                                     fields in the scene itself (a picture of a world's media/ has no card beside it)
 ##   "script": [{ "at": 1.5, "who": "hag", ...commands }]      `at` in seconds ("time": "share" -> 0..1 of the scene);
@@ -324,10 +323,6 @@ func _ready() -> void:
 	var hs: String = str(spec.get("hands", "glove"))
 	Puppet.pin_style = str(spec.get("pins", "dot"))      # "peg": the shared wooden peg on every bend; "knot"
 	Puppet.glove_set = str(spec.get("gloves", "glove"))   # the shared glove set (engine/hands/<set>), "hands": "glove"
-	var hc: String = str(spec.get("hand_color", ""))         # the 3D hands' colour, "rrggbb" (default dark grey)
-	Puppet.HAND3D.auto = hc == "auto"                      # each hero's own painted hand's colour
-	Puppet.HAND3D.soft = Puppet.HAND3D.auto or (hc.length() == 6 and hc.is_valid_hex_number())
-	Puppet.HAND3D.color = Color.html("#" + hc) if hc.length() == 6 and hc.is_valid_hex_number() else Color(0.2, 0.2, 0.22)
 	Puppet.leather = float(spec.get("leather", 1.0))     # below 1: lit-through leather (a shadow theatre)
 	Puppet.hand_style = "" if hs == "drawn" else hs
 	VideoHead.loop = bool(spec.get("clip_loop", true))

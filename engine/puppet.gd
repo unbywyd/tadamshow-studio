@@ -536,7 +536,7 @@ func _width_at_wrist(p: Part) -> float:
 
 ## A real 3D hand on the wrist (hand3d.gd): sized by the sleeve like the gloves, hung from the middle of the sleeve's
 ## end, under the forearm; every look is a pose of the same model (no drawings).
-func _hand_3d(p: Part, part_name: String, own: Image = null) -> bool:
+func _hand_3d(p: Part, part_name: String) -> bool:
 	var sleeve := _width_at_wrist(p)
 	if sleeve <= 4.0:
 		sleeve = 40.0
@@ -554,7 +554,7 @@ func _hand_3d(p: Part, part_name: String, own: Image = null) -> bool:
 			print("HAND3D %s sleeve k=%.3f length k=%.3f fore=%.0f" % [part_name, k, k_len, fore])
 		k = minf(k, k_len)
 	# hand_r is on the right of the picture: the hero's LEFT hand (it faces us)
-	var h = HAND3D.new(part_name.ends_with("_r"), k, _mean_colour(own) if HAND3D.auto and own != null else Color(0, 0, 0, 0))
+	var h = HAND3D.new(part_name.ends_with("_r"), k)
 	p.node.add_child(h)
 	p.h3d = h
 	if p.parent != null:
@@ -578,20 +578,6 @@ func _hand_3d(p: Part, part_name: String, own: Image = null) -> bool:
 	rig["parts"][part_name]["grip"] = [p.pivot.x, p.pivot.y + palm_y]
 	rig["parts"][part_name]["tip"] = [p.pivot.x, p.pivot.y + tip_y]
 	return true
-
-
-## The middle colour of a painted hand (its opaque pixels, the ink lines left out): its 3D hand's colour.
-static func _mean_colour(im: Image) -> Color:
-	var sum := Vector3.ZERO
-	var n := 0
-	var step: int = maxi(1, int(sqrt(float(im.get_width() * im.get_height()) / 4000.0)))
-	for y in range(0, im.get_height(), step):
-		for x in range(0, im.get_width(), step):
-			var c := im.get_pixel(x, y)
-			if c.a > 0.8 and c.get_luminance() > 0.6:      # the paper of the glove, not its hatching
-				sum += Vector3(c.r, c.g, c.b)
-				n += 1
-	return Color(sum.x / n, sum.y / n, sum.z / n) if n > 0 else Color(0, 0, 0, 0)
 
 
 ## How far the middle of the sleeve, just above the wrist, is from the wrist across the forearm (sheet px, + to the
@@ -620,7 +606,7 @@ func _sleeve_middle_dx(p: Part) -> float:
 
 func _glove_hand(p: Part, def: Dictionary, own: Image, part_name: String) -> bool:
 	if hands_3d:
-		return _hand_3d(p, part_name, own)
+		return _hand_3d(p, part_name)
 	if _gloves.is_empty():
 		var meta: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://hands".path_join(glove_set).path_join("hands.json")))
 		if not (meta is Dictionary):

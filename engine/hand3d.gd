@@ -58,12 +58,6 @@ var skel: Skeleton3D
 var pivot: Node3D
 var rest: Dictionary = {}
 var k := 1.0
-## the colour of the hand (a scene's "hand_color": [r, g, b], 0..1): gloves of the world's look
-static var color := Color(0.2, 0.2, 0.22)
-## a world's own colour is lit softly, so it reads as the colour it is (a cream glove, not a white one)
-static var soft := false
-## "hand_color": "auto": every hero's 3D hand takes the colour of its own painted hand
-static var auto := false
 static var DEBUG := OS.get_environment("TADAM_HAND_DEBUG") == "1"   # (every pose printed)
 var look := "?"
 var across := false            # (a hand across the body, on the chest: its back to us)
@@ -74,7 +68,7 @@ var view_axis := Vector3.BACK   # toward the camera: a turn about it turns the p
 var mirror_roll := false        # (a left hand: its rolls the other way round)
 
 ## `left`: the model of an anatomical left hand. k: the picture's scale (the sleeve rule).
-func _init(left: bool, scale_k: float, tint := Color(0, 0, 0, 0)) -> void:
+func _init(left: bool, scale_k: float) -> void:
 	k = scale_k
 	mirror_roll = left
 	var path := "res://hands/3d/" + ("left" if left else "right") + ".glb"
@@ -100,7 +94,7 @@ func _init(left: bool, scale_k: float, tint := Color(0, 0, 0, 0)) -> void:
 	hand.position = -w.origin
 	var back: Vector3 = w.basis.y.normalized()       # the back of the hand faces along the wrist's y
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = tint if tint.a > 0.0 else color
+	mat.albedo_color = Color(0.2, 0.2, 0.22)
 	mat.roughness = 1.0
 	mat.metallic_specular = 0.05
 	for m in _meshes(hand):
@@ -111,13 +105,13 @@ func _init(left: bool, scale_k: float, tint := Color(0, 0, 0, 0)) -> void:
 	var light := DirectionalLight3D.new()
 	vp.add_child(light)
 	light.look_at_from_position(back * 1.0 + Vector3(0, 0.8, 0.5), Vector3.ZERO, Vector3.UP)
-	light.light_energy = 0.95 if soft else 2.2
+	light.light_energy = 2.2
 	var we := WorldEnvironment.new()
 	var e := Environment.new()
 	e.background_mode = Environment.BG_CLEAR_COLOR
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = Color(1, 1, 1)
-	e.ambient_light_energy = 0.55 if soft else 0.35
+	e.ambient_light_energy = 0.35
 	we.environment = e
 	vp.add_child(we)
 	var cam := Camera3D.new()

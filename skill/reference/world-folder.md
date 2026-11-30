@@ -60,8 +60,8 @@ episodes/<n>/cover.png     optional
   `level`, `both` (two hands), `palm`, or degrees; `hand` left / right. Make props LARGER than life (a cup 0.38):
   smaller ones vanish behind the fist; a long thing (an umbrella) must clear the floor from a hanging hand (about
   0.85) or it lifts the arm. `about` is what writers read (`tadam plan --recipes` lists them). Look at every one in a
-  hand with `tadam frames` before using it. A fist closes only with the engine's hands: `"hands": "glove"` in the
-  film's `stage` (real 3D hands), coloured by `"hand_color": "c8bea9"`; painted hands (`"one"`) cannot close.
+  hand with `tadam frames` before using it. A fist closes only with the engine's own hands (the default: one pair of
+  black gloves on every hero, real 3D hands); painted hands (`"hands": "one"`) cannot close.
 - The bible's `style.en` is what the image model gets for every puppet and set: write it in English, concrete
   (materials, colours, line, light), no artist names.
 
