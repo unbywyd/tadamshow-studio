@@ -506,6 +506,7 @@ func _let_go(it: Item) -> void:
 		mo.hold_low.erase(hand)
 		if mo.puppet.parts[hand].fingers != null:
 			mo.puppet.parts[hand].fingers.visible = false
+			mo.puppet.parts[hand].h3d.front(false)
 		mo.carry_spec.erase("arm_" + hand.right(1))
 		mo.puppet.release_skin(hand)
 		var ch: String = "arm_" + hand.right(1)
@@ -573,8 +574,10 @@ func _held(it: Item, dt: float) -> void:
 			want_rot = -deg_to_rad(float(it.def.get("tilt", CLASP_TILT))) * outward
 	if _clasped(it):
 		var fh: Object = mo.puppet.parts[it.hands[0]]
-		if fh.fingers != null:
-			fh.fingers.visible = true                   # the fingers over it (puppet.gd: a 3D hand's fist)
+		if fh.fingers != null and fh.h3d != null:
+			if fh.fingers.texture == null or not fh.fingers.visible:
+				fh.fingers.texture = fh.h3d.fingers_texture()   # what of the fist is in front of it, drawn over it
+			fh.fingers.visible = true
 	# the bulk of a thing held at its edge (a mug by its handle) is INWARD, toward the body, its handle in the fist
 	# on the outer side (as a mug is carried; bulk outward read as a mug held inside out). In profile: forward.
 	var bulk_to: float = outward if mo.view == "side" else -outward
