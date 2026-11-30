@@ -61,6 +61,7 @@ CODES = {
     "action_failed": ("warning", "a world's action has faults on a hero or a proof body (an error when a script "
                                  "uses it)"),
     "media_missing": ("error", "a music, ambience or prop file the script names is not in media/"),
+    "prop_not_png": ("error", "a prop in a hero's hand is not a .png (the engine takes a transparent png)"),
     "name_case": ("error", "a name differs from the file's name only in letter case"),
     "episode_missing": ("error", "no such episode folder"),
     "script_missing": ("error", "an episode without script.json"),
@@ -500,6 +501,9 @@ class _Run:
             for j, a in enumerate(shot.get("actors") or []):
                 if isinstance(a, dict) and "prop" in a:
                     self.media(rel, f"{self._at(i, shot)}.actors[{j}].prop", a["prop"])
+                    if isinstance(a["prop"], str) and not a["prop"].lower().endswith(".png"):
+                        self.add("prop_not_png", f"{rel} {self._at(i, shot)}.actors[{j}].prop",
+                                 f"{a['prop']}: a prop in the hand is a transparent .png")
 
     def words(self, rel: str, s: dict):
         """Texts in every language of the world, and what a person recording a step needs."""

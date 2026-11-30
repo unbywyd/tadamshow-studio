@@ -216,20 +216,47 @@
               "ru"
             ]
           },
-          "length": {
+          "fit": {
             "type": "number",
             "minimum": 0.05,
             "maximum": 3
           },
           "grip": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 1
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            ],
+            "items": false,
+            "minItems": 2,
+            "maxItems": 2
           },
-          "angle": {
-            "type": "number",
-            "minimum": -180,
-            "maximum": 180
+          "hold": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "keep",
+                  "hand",
+                  "level",
+                  "both",
+                  "palm"
+                ]
+              },
+              {
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180
+              }
+            ]
           },
           "hand": {
             "type": "string",

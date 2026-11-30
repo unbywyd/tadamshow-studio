@@ -42,8 +42,8 @@ episodes/<n>/cover.png     optional
     "heroes": {"ru": "Корова — упрямая; сыщик — сонный"}
   },
   "props": {
-    "props/cup.png": {"about": {"ru": "чашка кофе"}, "length": 0.36, "grip": 0.95, "angle": 180},
-    "props/umbrella.png": {"about": {"ru": "чёрный зонт"}, "length": 1.3, "grip": 0.06, "angle": 180}
+    "props/cup.png": {"about": {"ru": "чашка кофе"}, "fit": 0.38, "grip": [0.9, 0.36], "hold": "keep"},
+    "props/magnifier.png": {"about": {"ru": "лупа"}, "fit": 0.6, "grip": [0.44, 0.85], "hold": "hand"}
   }
 }
 ```
@@ -51,13 +51,17 @@ episodes/<n>/cover.png     optional
 - `slug` is the world's address on the site, unique on the whole site. It does not change after the first push
   (the push refuses a changed slug; a taken one is answered with a free suggestion).
 - `langs`: every published text must exist in each language (`text_missing_lang`).
-- `props`: how a hero holds each picture of `media/` (a shot's `"prop"`). The picture is drawn upright and trimmed;
-  `length` is its height in the hero's arm lengths (default 1), `grip` where the hand takes it (0 top … 1 bottom,
-  default 0.7, on the picture's middle line: pad a picture held off its middle with transparent margin), `angle` the
-  degrees it turns (0: its top points down in a hanging hand, a magnifier carried lens down; 180: stays upright, a cup,
-  a lantern by its ring), `hand` left / right. Make props LARGER than life (a cup 0.36, a key 0.48): a puppet's glove
-  covers anything smaller. `about` is what writers read (`tadam plan --recipes` lists them). Look at each one in a hand
-  with `tadam frames` before using it.
+- `props`: the things heroes hold (a shot's `"prop"`): each picture of `media/` (a transparent .png) is a THING of the
+  engine in the hero's fist (engine/items.gd). `fit`: its longest side in the hero's arm lengths (default 0.5);
+  `grip`: the point the fist holds, `[x, y]` shares of the picture (a cup by its handle, a lantern by its ring, a
+  suitcase by its handle, a letter or a photo by its top edge: what is gripped at a side hides behind the sleeve);
+  `hold`: `keep` stays as drawn (a cup, a lantern, a bag), `hand` goes on from the fist and turns with it: draw it
+  UPRIGHT, its working end at the top (a magnifier lens up, a revolver barrel up: in a hanging hand it points down),
+  `level`, `both` (two hands), `palm`, or degrees; `hand` left / right. Make props LARGER than life (a cup 0.38):
+  smaller ones vanish behind the fist; a long thing (an umbrella) must clear the floor from a hanging hand (about
+  0.85) or it lifts the arm. `about` is what writers read (`tadam plan --recipes` lists them). Look at every one in a
+  hand with `tadam frames` before using it. A fist closes only with the engine's hands: `"hands": "glove"` in the
+  film's `stage` (real 3D hands), coloured by `"hand_color": "c8bea9"`; painted hands (`"one"`) cannot close.
 - The bible's `style.en` is what the image model gets for every puppet and set: write it in English, concrete
   (materials, colours, line, light), no artist names.
 

@@ -57,6 +57,8 @@ var skel: Skeleton3D
 var pivot: Node3D
 var rest: Dictionary = {}
 var k := 1.0
+## the colour of the hand (a scene's "hand_color": [r, g, b], 0..1): gloves of the world's look
+static var color := Color(0.2, 0.2, 0.22)
 static var DEBUG := OS.get_environment("TADAM_HAND_DEBUG") == "1"   # (every pose printed)
 var look := "?"
 var across := false            # (a hand across the body, on the chest: its back to us)
@@ -93,7 +95,7 @@ func _init(left: bool, scale_k: float) -> void:
 	hand.position = -w.origin
 	var back: Vector3 = w.basis.y.normalized()       # the back of the hand faces along the wrist's y
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.2, 0.2, 0.22)
+	mat.albedo_color = color
 	mat.roughness = 1.0
 	mat.metallic_specular = 0.05
 	for m in _meshes(hand):

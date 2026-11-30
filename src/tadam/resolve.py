@@ -22,7 +22,7 @@ NEAR = 2.0                      # "near": true -> this many times the size at th
 # stage options a film or a shot may set (plain values; engine/stage.gd reads them from the scene's top level)
 # ("format" as the server takes it: "9:16" only, the scene check says not_vertical otherwise; services/studio/resolve.ts)
 STAGE_OPTIONS = {"faces", "hands", "walk", "parallax", "vignette", "grade", "closest", "pins", "gloves", "clip_loop",
-                 "sfx", "turn_style", "format"}
+                 "sfx", "turn_style", "format", "hand_color"}
 # what a set.json may pass on to the scene besides its pictures
 SET_KEYS = {"floor", "ground", "points", "life", "light", "grade", "haze", "vignette", "tint", "world", "parallax"}
 # actor keys the script may not set (the kit fills them from the world's own files)
@@ -113,19 +113,20 @@ def _set_part(world: World, slug: str) -> tuple[dict, list[str]]:
     return out, bad
 
 
-PROP_LENGTH, PROP_GRIP = 1.0, 0.7      # a held prop world.json says nothing of (the server's resolve.ts: the same)
+PROP_FIT, PROP_GRIP, PROP_HOLD = 0.5, [0.5, 0.5], "keep"   # a prop world.json says nothing of (resolve.ts: the same)
 
 
-def prop_def(world: World, name: str) -> dict:
-    """The engine's prop for a picture of media/: how it is held comes from world.json `props` (size in arm lengths,
-    grip, angle, hand), the defaults otherwise."""
+def prop_item(world: World, name: str, who: str, x: object) -> dict:
+    """A picture of media/ in a hero's fist from the first frame: an engine ITEM (engine/items.gd) whose card comes
+    from world.json `props` (fit: its longest side in the hero's arm lengths; grip: the point the fist holds, shares
+    of the picture; hold: keep / hand / level / both / palm / degrees), the defaults otherwise."""
     pd = (world.world_json().get("props") or {}).get(name)
     pd = pd if isinstance(pd, dict) else {}
-    d = {"image": world.media(name).as_posix(), "hand": pd.get("hand", "right"),
-         "length": pd.get("length", PROP_LENGTH), "grip": pd.get("grip", PROP_GRIP)}
-    if "angle" in pd:
-        d["angle"] = pd["angle"]
-    return d
+    path = world.media(name).as_posix()
+    card = {"title": name, "fit": pd.get("fit", PROP_FIT), "grip": pd.get("grip", PROP_GRIP),
+            "hold": pd.get("hold", PROP_HOLD), "bounce": 0.1}
+    return {"id": f"prop_{who}", "card": path[:-4] if path.lower().endswith(".png") else path, "def": card,
+            "x": x if isinstance(x, (int, float)) else 0.5, "held": {"who": who, "hand": pd.get("hand", "right")}}
 
 
 def shot_scene(world: World, script: dict, shot: dict, lang: str = "ru",
@@ -143,7 +144,7 @@ def shot_scene(world: World, script: dict, shot: dict, lang: str = "ru",
         for k, v in src.items():
             if k in STAGE_OPTIONS:
                 scene[k] = v
-    actors, lines = [], []
+    actors, lines, held = [], [], []
     speaker, speech = line_phrases(shot, steps, lang)
     for a in shot.get("actors") or []:
         if not isinstance(a, dict):
@@ -163,12 +164,13 @@ def shot_scene(world: World, script: dict, shot: dict, lang: str = "ru",
         elif a.get("near") is False:
             d.pop("near", None)
         if is_safe_name(a.get("prop")):
-            d["props"] = {"prop": prop_def(world, a["prop"])}
-            lines.append({"at": 0, "who": hid, "show": "prop"})
+            held.append(prop_item(world, a["prop"], hid, a.get("x")))
         if hid == speaker and speech:
             d["speech"] = speech        # a line with no recording: the painted mouth moves in these phrases
         actors.append(d)
     scene["actors"] = actors
+    if held:
+        scene["items"] = held
     scene["seconds"] = shot_seconds(shot, steps, lang, narration_seconds)
     if isinstance(shot.get("focus"), dict):
         scene["focus"] = shot["focus"]

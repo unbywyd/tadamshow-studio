@@ -148,13 +148,14 @@ def test_props_are_held_as_world_json_says(world, capsys):
     for n in ("cup", "key"):
         (w.root / "media" / "props" / f"{n}.png").write_bytes(src.read_bytes())
     wj, _ = read_json(w.root / "world.json")
-    wj["props"] = {"props/cup.png": {"about": {"ru": "чашка"}, "length": 0.3, "grip": 0.9, "angle": 180},
-                   "props/gone.png": {"length": 0.5}}
+    wj["props"] = {"props/cup.png": {"about": {"ru": "чашка"}, "fit": 0.38, "grip": [0.9, 0.36], "hold": "keep"},
+                   "props/gone.png": {"fit": 0.5}}
     write_json(w.root / "world.json", wj)
-    cup = resolve.prop_def(w, "props/cup.png")
-    assert (cup["length"], cup["grip"], cup["angle"], cup["hand"]) == (0.3, 0.9, 180, "right")
-    key = resolve.prop_def(w, "props/key.png")
-    assert (key["length"], key["grip"], "angle" in key) == (1.0, 0.7, False)
+    cup = resolve.prop_item(w, "props/cup.png", "det", 0.4)
+    assert cup["card"].endswith("media/props/cup") and cup["held"] == {"who": "det", "hand": "right"}
+    assert cup["def"] == {"title": "props/cup.png", "fit": 0.38, "grip": [0.9, 0.36], "hold": "keep", "bounce": 0.1}
+    key = resolve.prop_item(w, "props/key.png", "det", None)
+    assert (key["def"]["fit"], key["def"]["grip"], key["def"]["hold"], key["x"]) == (0.5, [0.5, 0.5], "keep", 0.5)
     # the check: a props entry names a picture that is not there
     issues = check.check_world(w.root)
     assert any(i.code == "media_missing" and "props.props/gone.png" in i.where for i in issues), issues

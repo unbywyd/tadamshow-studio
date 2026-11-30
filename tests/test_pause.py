@@ -34,10 +34,12 @@ def test_the_window_gets_what_it_needs_to_say_where_it_is(world):
     assert len(pl["script_sha"]) == 64 and Path(pl["fonts"]["mono"]).is_file()
     assert [s["start"] for s in pl["shots"]] == [s.start for s in ep.shots]
     assert [s["remark"] for s in pl["shots"]] == ["Корова спрашивает", "Сыщик отвечает", "Двор"]
-    # sh2's hero holds a cup: the kit puts its own "show" line first, so the script's camera[0] is the scene's line 1
-    assert [s["lines_from"] for s in pl["shots"]] == [0, 1, 0]
+    # sh2's hero holds a cup: an item in the fist from the first frame (no line of the kit's own), so the script's
+    # camera[0] is the scene's line 0
+    assert [s["lines_from"] for s in pl["shots"]] == [0, 0, 0]
     scene, _ = read_json(ep.shots[1].dir / "scene.json")
-    assert scene["script"][1] == _script(world)["shots"][1]["camera"][0]
+    assert scene["script"][0] == _script(world)["shots"][1]["camera"][0]
+    assert scene["items"][0]["held"] == {"who": "det", "hand": "right"}
     # frames and films are as they were: none of this
     assert "names" not in render.playlist(ep, "snap") and "state_dir" not in render.playlist(ep, "film")
 

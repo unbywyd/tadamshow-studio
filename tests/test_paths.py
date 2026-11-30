@@ -51,9 +51,9 @@ def test_scenes_use_absolute_paths_inside_the_world(world):
     assert sh1["script"] == [{"at": 0, "camera": "medium", "on": "cow"}]
     assert sh1["actors"][1]["depth"] == 0.5 and sh1["actors"][0]["height"] == 0.42
     sh2 = json.loads((dirs[1] / "scene.json").read_text(encoding="utf-8"))
-    prop = sh2["actors"][0]["props"]["prop"]["image"]
-    assert prop.endswith("media/cup.png") and Path(prop).exists()
-    assert {"at": 0, "who": "det", "show": "prop"} in sh2["script"]
+    card = sh2["items"][0]["card"]                       # a held prop: an engine item, its picture card + ".png"
+    assert card.endswith("media/cup") and Path(card + ".png").exists()
+    assert sh2["items"][0]["held"]["who"] == "det"
     assert sh2["focus"] == {"on": "det"}
 
 

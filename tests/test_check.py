@@ -95,6 +95,7 @@ SPOIL = {
     "action_failed": (action("mine", None, {"passed": False, "heroes": {"cow": {"played": True, "pass": False}}}), None),
     "frames_unused": (lambda r: Image.new("RGBA", (200, 150)).save(r / "sets/barn/crate.f2.png"), None),
     "media_missing": (script(lambda s: s["film"]["music"].update(file="nope.mp3")), None),
+    "prop_not_png": (script(lambda s: shot(s, "sh1")["actors"][0].update(prop="cup.webp")), None),
     "name_case": (script(lambda s: s["film"]["music"].update(file="Theme.mp3")), None),
     "episode_missing": (lambda r: None, "7"),
     "script_missing": (lambda r: (r / "episodes/1/script.json").unlink(), None),
