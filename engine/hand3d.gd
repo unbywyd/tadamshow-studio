@@ -9,7 +9,6 @@ const W := 380                    # the picture at scale 1, px (the hand is draw
 const H := 380
 const PPM := 900.0                # px per metre of the model at scale 1
 const WRIST_Y := 190.0            # the wrist this far below the top of the picture, px at scale 1
-const FIST_Y := 0.06 * 900.0        # the middle of the closed fist below the wrist, px at scale 1 (what holds)
 const WRIST_W := 0.065            # the model's wrist width, metres (its cuff, for the sleeve rule)
 
 const FINGERS := {
@@ -55,7 +54,6 @@ static var _scenes: Dictionary = {}      # path -> the loaded glTF state (one lo
 
 var vp: SubViewport
 var cam: Camera3D
-var vp_front: SubViewport = null   # the part of the hand in front of a clasped thing (fingers_texture)
 var skel: Skeleton3D
 var pivot: Node3D
 var rest: Dictionary = {}
@@ -131,47 +129,6 @@ func _init(left: bool, scale_k: float) -> void:
 func texture() -> Texture2D:
 	return vp.get_texture()
 
-
-## The hand IN FRONT of a thing it clasps: the same hand seen by a second camera, with an invisible wall through the
-## middle of the fist, square to the view (where the thing lies). What is nearer than the wall (the curled fingers, the
-## thumb) is drawn; the wall itself is pure magenta, which the 2D sprite keys out (puppet.gd FRONT_KEY). Made when first
-## needed; front(false) stops rendering it.
-func fingers_texture() -> Texture2D:
-	if vp_front == null:
-		vp_front = SubViewport.new()
-		vp_front.size = vp.size
-		vp_front.transparent_bg = true
-		vp_front.own_world_3d = false
-		vp_front.world_3d = vp.find_world_3d()
-		vp_front.msaa_3d = Viewport.MSAA_4X
-		add_child(vp_front)
-		var cam2 := Camera3D.new()
-		cam2.projection = Camera3D.PROJECTION_ORTHOGONAL
-		cam2.size = cam.size
-		cam2.cull_mask = 1 | 2
-		vp_front.add_child(cam2)
-		cam2.transform = cam.transform
-		cam2.current = true
-		var wall := MeshInstance3D.new()
-		var q := QuadMesh.new()
-		q.size = Vector2(2.0, 2.0)
-		wall.mesh = q
-		wall.layers = 2
-		var wm := StandardMaterial3D.new()
-		wm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		wm.albedo_color = Color(1, 0, 1)
-		wm.cull_mode = BaseMaterial3D.CULL_DISABLED
-		wall.material_override = wm
-		vp.add_child(wall)
-		# through the wrist's depth (the middle of the hand's thickness), facing the camera
-		wall.transform = Transform3D(Basis.looking_at(-view_axis, Vector3.UP), Vector3.ZERO)
-	front(true)
-	return vp_front.get_texture()
-
-
-func front(on: bool) -> void:
-	if vp_front != null:
-		vp_front.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
 
 ## The wrist in the picture, px (at this k).
 func wrist_px() -> Vector2:

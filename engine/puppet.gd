@@ -33,7 +33,8 @@ class Part:
 	var sprite: Sprite2D
 	var h3d = null               # a real 3D hand in place of the drawn glove (TADAM_HANDS_3D=1, trial)
 	var over: Sprite2D            # a glove: the hand below its cuff, drawn OVER the sleeve (the cuff stays under it)
-	var fingers: Sprite2D         # a 3D hand: its fist's curled fingers again, OVER a thing it clasps (items.gd shows it)
+	var knob: Polygon2D           # a 3D hand that holds a thing is hidden; this oval of the glove peeps from the sleeve
+	var knob_y := 0.0             # the knob's middle below the wrist, px (the thing is held there)
 	var pivot: Vector2            # that joint in sheet coords (joint.at; origin for the root)
 	var rest: Vector2             # that joint in puppet space in the rest pose
 	var z := 0
@@ -492,8 +493,6 @@ static var glove_set := "glove"
 ## REAL 3D HANDS instead of the drawn gloves (28.11; hand3d.gd, the open WebXR hand model); TADAM_HANDS_3D=0 turns them off
 static var hands_3d := OS.get_environment("TADAM_HANDS_3D") != "0"   # (28.11: the default - the owner: «лучшее что мы пробовали»)
 const HAND3D := preload("res://hand3d.gd")
-## keys out the magenta wall of a 3D hand's front picture (and its blend with the hand at the wall's edge)
-static var FRONT_KEY: Shader = null
 static var _gloves: Dictionary = {}
 ## PINS on the joints: "dot" = a small drawn disc (rivet_radius); "peg" = the shared wooden peg (engine/hands/peg.png)
 ## on every bend but the neck (the head sits on its stick) and the wrists (the glove goes into the sleeve)
@@ -557,16 +556,6 @@ func _hand_3d(p: Part, part_name: String) -> bool:
 			print("HAND3D %s sleeve k=%.3f length k=%.3f fore=%.0f" % [part_name, k, k_len, fore])
 		k = minf(k, k_len)
 	# hand_r is on the right of the picture: the hero's LEFT hand (it faces us)
-	if FRONT_KEY == null:
-		FRONT_KEY = Shader.new()
-		FRONT_KEY.code = "shader_type canvas_item;
-void fragment() {
-	vec4 c = texture(TEXTURE, UV);
-	float m = min(c.r, c.b) - c.g;
-	if (m > 0.12 * c.a) { discard; }
-	COLOR = c;
-}
-"
 	var h = HAND3D.new(part_name.ends_with("_r"), k)
 	p.node.add_child(h)
 	p.h3d = h
@@ -581,20 +570,23 @@ void fragment() {
 	p.skin = ""
 	p.sprite.texture = tex
 	p.sprite.position = pos
-	# the part of the fist IN FRONT of a thing clasped round its middle (a bottle, a newspaper), drawn over it: the
-	# thing then lies between the back of the hand and the fingers (the owner, 30.11: «не спереди, а сзади руки»).
-	# Its texture (hand3d fingers_texture) is made when the hand first clasps something (items.gd).
-	p.fingers = Sprite2D.new()
-	p.fingers.name = "fingers"
-	p.fingers.centered = false
-	p.fingers.position = pos
-	var km := ShaderMaterial.new()
-	km.shader = FRONT_KEY
-	p.fingers.material = km
-	p.fingers.texture_filter = p.sprite.texture_filter
-	p.fingers.z_index = p.z + 1
-	p.fingers.visible = false
-	p.node.add_child(p.fingers)
+	# holding a thing, the hand is hidden and only this oval of the glove peeps from under the sleeve, the thing over
+	# it (the owner, 30.11, liked it over any fist round the thing): a quarter wider than the wrist, a bit flatter
+	var rx: float = 0.5 * HAND3D.WRIST_W * HAND3D.PPM * k * 1.25
+	var ry: float = rx * 0.85
+	p.knob_y = ry * 1.5
+	var pts := PackedVector2Array()
+	for i in 32:
+		var a := TAU * float(i) / 32.0
+		pts.append(Vector2(cos(a) * rx, p.knob_y + sin(a) * ry))
+	p.knob = Polygon2D.new()
+	p.knob.name = "knob"
+	p.knob.polygon = pts
+	p.knob.color = Color(0.17, 0.17, 0.19)   # the black glove as the 3D hand reads on screen
+	p.knob.antialiased = true
+	p.knob.z_index = p.z
+	p.knob.visible = false
+	p.node.add_child(p.knob)
 	# the helper points: what holds (the middle of the palm) and the fingertips
 	var palm_y: float = 0.09 * HAND3D.PPM * k
 	var tip_y: float = 0.18 * HAND3D.PPM * k

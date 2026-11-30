@@ -504,9 +504,9 @@ func _let_go(it: Item) -> void:
 	for hand: String in it.hands:
 		mo.holding.erase(hand)
 		mo.hold_low.erase(hand)
-		if mo.puppet.parts[hand].fingers != null:
-			mo.puppet.parts[hand].fingers.visible = false
-			mo.puppet.parts[hand].h3d.front(false)
+		if mo.puppet.parts[hand].knob != null:
+			mo.puppet.parts[hand].knob.visible = false
+			mo.puppet.parts[hand].sprite.visible = true
 		mo.carry_spec.erase("arm_" + hand.right(1))
 		mo.puppet.release_skin(hand)
 		var ch: String = "arm_" + hand.right(1)
@@ -572,12 +572,14 @@ func _held(it: Item, dt: float) -> void:
 		var down: float = (hand2.node.global_transform.basis_xform(Vector2(0.0, 1.0))).normalized().y
 		if down > 0.6:
 			want_rot = -deg_to_rad(float(it.def.get("tilt", CLASP_TILT))) * outward
-	if _clasped(it):
-		var fh: Object = mo.puppet.parts[it.hands[0]]
-		if fh.fingers != null and fh.h3d != null:
-			if fh.fingers.texture == null or not fh.fingers.visible:
-				fh.fingers.texture = fh.h3d.fingers_texture()   # what of the fist is in front of it, drawn over it
-			fh.fingers.visible = true
+	# a 3D-gloved hand that holds is not drawn: only an oval of the glove peeps from under the sleeve, and the thing
+	# lies over it and over the cuff (the owner, 30.11: «под рукавом тупо небольшой бугорок руки овал»; the fist round
+	# the thing never read right, the fingers in front of it neither)
+	for hh: String in it.hands:
+		var hp: Object = mo.puppet.parts[hh]
+		if hp.knob != null:
+			hp.sprite.visible = false
+			hp.knob.visible = true
 	# the bulk of a thing held at its edge (a mug by its handle) is INWARD, toward the body, its handle in the fist
 	# on the outer side (as a mug is carried; bulk outward read as a mug held inside out). In profile: forward.
 	var bulk_to: float = outward if mo.view == "side" else -outward
@@ -808,8 +810,8 @@ func _lowest(it: Item) -> float:
 ## The middle of a closed fist, world (or of the open hand if it has no fist drawing).
 func _fist(mo: Object, hand: String) -> Vector2:
 	var p: Object = mo.puppet.parts[hand]
-	if p.h3d != null:          # a real 3D fist: its middle, below the wrist along the hand (not the picture's middle)
-		return p.node.to_global(Vector2(0.0, p.h3d.FIST_Y * p.h3d.k))
+	if p.knob != null:         # a 3D-gloved hand holds with its oval knob (it hides): the thing sits on the oval's middle
+		return p.node.to_global(Vector2(0.0, p.knob_y))
 	var sk: Dictionary = p.skins.get(mo.puppet.grip_skin(hand), {})
 	if sk.is_empty():
 		return p.node.to_global(p.center)
@@ -833,8 +835,8 @@ func _z(mo: Object, hand: String, it: Item = null) -> int:
 	# (under the lower of the two: a hand drawn on a layer below its forearm still closes OVER the handle)
 	var fore: Object = mo.puppet.parts.get("forearm_" + hand.right(1))
 	var hz: int = mo.puppet.parts[hand].z
-	if it != null and _clasped(it):
-		return hz              # clasped round its middle: in FRONT of the fist (drawn after it), still under the sleeve
+	if mo.puppet.parts[hand].knob != null and fore != null:
+		return fore.z + 1      # held by a knob: over the sleeve's end and the knob
 	return mini(fore.z, hz) - 1 if fore != null else hz - 1
 
 
