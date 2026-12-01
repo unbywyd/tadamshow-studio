@@ -101,6 +101,16 @@ var hud_text: Label
 var tag: Label               # (playing: the speed and the loop, in a corner)
 var _seq: Array = []         # (checks) PLAYER_SEQ: [[tick, key, shift]] pressed by the player itself
 
+# --- the site's player (a page drives the window: see _web_commands)
+static var boot_plan: Dictionary = {}   # the playlist handed over by engine/web_boot.gd (the browser has no files)
+var web := false
+var through := false         # at a shot's end: on to the next one (the whole scene), or stop there
+var _cmds: Array = []        # the page's commands not done yet (in order)
+var _cmd_done := 0           # the number ("n") of the last one done
+var _told := ""              # what the page was told last (told again only when it changes)
+var _fetching := 0           # files still coming down for the command at the head of _cmds
+var _fetch_failed := ""
+
 
 func _ready() -> void:
 	var path := ""
@@ -108,6 +118,9 @@ func _ready() -> void:
 		if a.begins_with("--playlist="):
 			path = a.trim_prefix("--playlist=")
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path)) if path != "" else null
+	if not boot_plan.is_empty():
+		web = true
+		parsed = boot_plan
 	if not (parsed is Dictionary):
 		push_error("player: cannot read the playlist %s" % path)
 		get_tree().quit(1)
@@ -123,7 +136,10 @@ func _ready() -> void:
 		w.borderless = true          # (a framed window taller than the screen is shrunk by the system)
 		w.size = Vector2i(int(sz[0]), int(sz[1]))
 	_overlay()
-	if mode == "play":
+	if mode == "play" and web:
+		notes_on = false              # (the page draws its own buttons and words round the picture)
+		through = bool(plan.get("through", false))
+	elif mode == "play":
 		_hud()
 		_rev = _read_rev()
 		_load_audio()
@@ -195,6 +211,8 @@ func _shot(i: int) -> void:
 	StageScript.boot_args = PackedStringArray(["--scene=%s" % s["scene"], "--seconds=%s" % s["seconds"]])
 	if str(plan.get("actions", "")) != "":             # the world's own actions (its actions/ folder)
 		StageScript.boot_args.append("--actions=%s" % plan["actions"])
+	for a in plan.get("stage_args", []):               # (the site's: no command line in a browser, e.g. --board-preview)
+		StageScript.boot_args.append(str(a))
 	stage = StageScene.instantiate()
 	add_child(stage)
 	move_child(stage, 0)                 # (under the overlay)
@@ -217,7 +235,8 @@ func _finish() -> void:
 	if mode == "play":
 		_write_state(false)
 	print("PLAYER done")
-	get_tree().quit()
+	if not web:                      # (a page's engine never closes itself: the page goes on)
+		get_tree().quit()
 
 
 func _physics_process(_delta: float) -> void:
@@ -233,12 +252,12 @@ func _physics_process(_delta: float) -> void:
 func _process(_delta: float) -> void:
 	if stage != null and not _over:
 		_lay_over(int(stage.step_no) / 60.0)
-		if mode == "play":
+		if mode == "play" and hud != null:
 			_hud_draw()
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if mode != "play" or not (event is InputEventKey) or not event.pressed:
+	if mode != "play" or web or not (event is InputEventKey) or not event.pressed:
 		return
 	var e := event as InputEventKey
 	var frame_steps: int = maxi(int(round(60.0 / float(plan.get("fps", 30)))), 1)
@@ -364,6 +383,15 @@ func _after_jump() -> void:
 
 func _play_tick() -> void:
 	_ticks += 1
+	if web:
+		_web_commands()
+		if not paused:
+			_acc += speed
+			while _acc >= 1.0 and not paused:
+				_acc -= 1.0
+				_one_step()
+		_web_tell()
+		return
 	while not _seq.is_empty() and int(_seq[0][0]) <= _ticks:
 		_run_seq(_seq.pop_front())
 	if _ticks % 30 == 0:
@@ -391,8 +419,12 @@ func _one_step() -> void:
 		if loop_shot:
 			_seek(k, 0)
 			return
-		if k + 1 < shots.size():
+		if k + 1 < shots.size() and (through or not web):
 			_shot(k + 1)
+			return
+		if web:
+			_at_end = true             # (the page offers to play it again or to go on)
+			_set_paused(true)
 			return
 		_at_end = true                 # the last picture stays, paused: Space plays it from the start
 		_set_paused(true)
@@ -902,3 +934,119 @@ func _lay_over(t: float) -> void:
 	sub_box.position = Vector2((size.x - sz.x) * 0.5, size.y * 0.90 - sz.y)
 	sub_box.modulate.a = _fade(t, float(shown["from"]), float(shown["to"]), 0.15)
 	sub_box.visible = true
+
+
+# ----------------------------------------------------------------------------- the site's player
+
+## The page drives the window (the playground's editor on the site: apps/web player-stage.tsx). Its commands lie in
+## window.tadamCmds (taken all at once, done in order), each one object with any of, done in this order:
+##   "n": its number (window.tadamNow.n is the last one done)
+##   "write": [{"path", "text"}]     files written now (a shot's scene.json after an edit)
+##   "files": [{"url", "path"}]      files brought down first, those not here yet (a hero or a sound new to the scene)
+##   "shots": [...]                  the playlist's shots anew (as the playlist has them); the stage is built again
+##   "through": true | false         at a shot's end on to the next one, or stop there
+##   "loop": true | false, "speed": 1 | 0.5 | 0.25
+##   "go": [shot index, step]        stand there ("fresh": true builds it again even where it stands)
+##   "play": true | false            play on / hold
+## What the window does is told back in window.tadamNow (only when it changes):
+##   {"n", "k": the shot, "step", "steps": the shot's, "paused", "end": stopped at the end of a shot, "busy": files
+##    coming down, "error": a file that would not come}
+func _web_commands() -> void:
+	if _fetching > 0:
+		return
+	var got: Variant = JSON.parse_string(str(JavaScriptBridge.eval("JSON.stringify((window.tadamCmds || []).splice(0))", true)))
+	if got is Array:
+		_cmds.append_array(got)
+	while not _cmds.is_empty() and _fetching == 0:
+		var c: Dictionary = _cmds[0]
+		for w: Variant in c.get("write", []):
+			var path := str(w["path"])
+			DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+			var f := FileAccess.open(path, FileAccess.WRITE)
+			if f != null:
+				f.store_string(str(w["text"]))
+				f.close()
+		c.erase("write")
+		var missing: Array = (c.get("files", []) as Array).filter(func(x: Variant) -> bool: return not FileAccess.file_exists(str(x["path"])))
+		c.erase("files")
+		if not missing.is_empty():
+			_fetch_all(missing)
+			return                  # (the rest of this command once they are here)
+		_cmds.pop_front()
+		var fresh := bool(c.get("fresh", false))
+		if c.get("shots", null) is Array and not (c["shots"] as Array).is_empty():
+			shots = c["shots"]
+			plan["shots"] = shots
+			fresh = true
+		if c.has("through"):
+			through = bool(c["through"])
+		if c.has("loop"):
+			loop_shot = bool(c["loop"])
+		if c.has("speed"):
+			speed = clampf(float(c["speed"]), 0.1, 2.0)
+			_acc = 0.0
+		if c.get("go", null) is Array:
+			if fresh:
+				k = -1              # (built anew even when it is the same shot)
+			_seek(int(c["go"][0]), int(c["go"][1]))
+		elif fresh and stage != null:
+			var at := int(stage.step_no)
+			var was := k
+			k = -1
+			_seek(clampi(was, 0, shots.size() - 1), at)
+		if c.has("play"):
+			_at_end = false
+			_set_paused(not bool(c["play"]))
+		_cmd_done = int(c.get("n", _cmd_done))
+
+
+func _web_tell() -> void:
+	if stage == null:
+		return
+	var now := {"n": _cmd_done, "k": k, "step": int(stage.step_no), "steps": _steps_of(k), "paused": paused,
+		"end": _at_end, "busy": _fetching > 0, "error": _fetch_failed}
+	var s := JSON.stringify(now)
+	if s != _told:
+		_told = s
+		JavaScriptBridge.eval("window.tadamNow = %s" % s, true)
+
+
+## Files the page asked for, brought down on a few lanes at once (as engine/web_boot.gd does).
+func _fetch_all(files: Array) -> void:
+	_fetching = files.size()
+	var queue := files.duplicate()
+	for lane in mini(6, files.size()):
+		var h := HTTPRequest.new()
+		h.accept_gzip = false
+		h.download_chunk_size = 4 << 20
+		add_child(h)
+		h.request_completed.connect(_fetched.bind(h, queue))
+		_fetch_next(h, queue)
+
+
+func _fetch_next(h: HTTPRequest, queue: Array) -> void:
+	if queue.is_empty():
+		h.queue_free()
+		return
+	var f: Dictionary = queue.pop_front()
+	h.set_meta("file", f)
+	var url := str(f["url"])
+	if url.begins_with("/"):
+		url = str(JavaScriptBridge.eval("location.origin", true)) + url
+	if h.request(url) != OK:
+		_fetched(HTTPRequest.RESULT_CANT_CONNECT, 0, PackedStringArray(), PackedByteArray(), h, queue)
+
+
+func _fetched(result: int, code: int, _h: PackedStringArray, body: PackedByteArray, h: HTTPRequest, queue: Array) -> void:
+	var f: Dictionary = h.get_meta("file")
+	if result == HTTPRequest.RESULT_SUCCESS and code == 200:
+		DirAccess.make_dir_recursive_absolute(str(f["path"]).get_base_dir())
+		var out := FileAccess.open(str(f["path"]), FileAccess.WRITE)
+		if out != null:
+			out.store_buffer(body)
+			out.close()
+	else:
+		_fetch_failed = str(f["url"])
+		push_error("player: file %s: HTTP %d" % [f["url"], code])
+	_fetching -= 1
+	_fetch_next(h, queue)

@@ -4,7 +4,8 @@ extends Node
 ##       { "files": [{ "url", "path" }],                       every file the film needs → user://…
 ##         "write": [{ "path", "text" }],                      small files given in the recipe itself
 ##         "args": ["--scene=…", "--seconds=…"],               ONE scene (played as it is), or
-##         "shots": [{ "scene": "user://film/sh1", "seconds": 6.01, "frames": 180 }] }   a FILM: shot after shot
+##         "shots": [{ "scene": "user://film/sh1", "seconds": 6.01, "frames": 180 }] }   a FILM: shot after shot, or
+##         "player": { a playlist of engine/player.gd, "mode": "play" }   the PLAYER the page drives (player.gd _web_commands)
 ##  2. downloads every file into user:// (the browser's own storage) at its path, LANES at a time,
 ##  3. starts res://stage.tscn with the arguments (stage.gd reads them from Stage.boot_args).
 ## ?rec=1 with "shots": the film is RENDERED, not played: the page runs the engine with --fixed-fps, so every drawn
@@ -13,6 +14,7 @@ extends Node
 ## The page sees how far the loading got: window.tadamBoot = { state, done, total, error }.
 
 const Stage := preload("res://stage.gd")
+const PlayerScript := preload("res://player.gd")
 
 ## Files come down on LANES requests at once (one after another, ~100 files took most of a minute), in big chunks:
 ## HTTPRequest hands over one chunk per frame, and at the default 64 KB a 3 MB picture took 45 frames.
@@ -22,6 +24,7 @@ const CHUNK := 4 << 20
 var _files: Array = []
 var _args: PackedStringArray = []
 var _shots: Array = []
+var _player: Dictionary = {}   # "player": a playlist of engine/player.gd: the PLAYER a page drives (the playground's editor)
 var _i := 0           # files done
 var _asked := 0       # files asked for
 var _failed := false
@@ -79,6 +82,8 @@ func _on_recipe(result: int, code: int, _h: PackedStringArray, body: PackedByteA
 		return
 	_files = r.get("files", [])
 	_shots = r.get("shots", [])
+	if r.get("player", null) is Dictionary:
+		_player = r["player"]
 	# small files handed over in the recipe itself (every shot's scene.json for this cast)
 	for w in r.get("write", []):
 		var path := str(w["path"])
@@ -150,6 +155,10 @@ func _begin() -> void:
 	if _param("res") != "":
 		get_tree().root.content_scale_mode = Window.CONTENT_SCALE_MODE_VIEWPORT
 		get_tree().root.content_scale_size = Vector2i(int(_param("res")), int(int(_param("res")) * 16 / 9))
+	if not _player.is_empty():
+		PlayerScript.boot_plan = _player
+		get_tree().change_scene_to_file("res://player.tscn")
+		return
 	if not _shots.is_empty():
 		var film := Film.new()
 		film.shots = _shots

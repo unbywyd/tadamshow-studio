@@ -231,6 +231,10 @@ static func reload_actions() -> Dictionary:
 static var preset: Dictionary = {}
 ## Arguments handed over by a boot scene (the web build has no command line): the same --scene=… --seconds=… lines.
 static var boot_args: PackedStringArray = []
+## The set's pictures, read once a run: a player builds the stage anew for every shot (engine/player.gd), and the
+## room, the city behind its window and its pieces are the same pictures every time (~200 ms a shot in a browser).
+## path -> [modified time, Image, ImageTexture]; the Image is shared: nobody changes it (only reads its pixels).
+static var _pics: Dictionary = {}
 var scene_dir := ""
 var spec: Dictionary = {}
 var actors: Dictionary = {}
@@ -329,8 +333,12 @@ func _ready() -> void:
 	seconds = seconds_arg if seconds_arg > 0.0 else float(spec.get("seconds", 10.0))
 	floor_y = SIZE.y * float(spec.get("floor", 0.86))
 	var bg_image: Image = null
+	var bg_tex: ImageTexture = null
 	if spec.has("background"):
-		bg_image = Image.load_from_file(_scene_file(spec["background"]))
+		var got := _set_picture(_scene_file(spec["background"]))
+		if not got.is_empty():
+			bg_image = got[0]
+			bg_tex = got[1]
 	if bg_image != null and spec.get("world", "") == "picture":
 		world = Vector2(roundf(SIZE.y * bg_image.get_width() / bg_image.get_height()), SIZE.y)
 	space = Space.new()
@@ -356,7 +364,7 @@ func _ready() -> void:
 	_back.add_child(ground)
 	if bg_image != null:
 		var bg := Sprite2D.new()
-		bg.texture = ImageTexture.create_from_image(bg_image)
+		bg.texture = bg_tex
 		bg.centered = true
 		bg.position = world * 0.5
 		var k: float = maxf(world.x / bg_image.get_width(), world.y / bg_image.get_height())
@@ -1903,19 +1911,40 @@ static func _only_frames(line: Dictionary) -> bool:
 	return true
 
 
+## A picture of the set from its file: [Image, ImageTexture], read once a run (again if the file changed), [] if it
+## cannot be read. `mip`: with mipmaps (a far layer, drawn small).
+static func _set_picture(path: String, mip := false) -> Array:
+	path = path.simplify_path()          # (every shot names the set from its own folder: film/sh5/../../sets/…)
+	var key := path + ("#mip" if mip else "")
+	var when := FileAccess.get_modified_time(path)
+	var have: Variant = _pics.get(key)
+	if have is Array and int(have[0]) == when:
+		return [have[1], have[2]]
+	var img := Image.load_from_file(path)
+	if img == null or img.is_empty():
+		return []
+	if mip:
+		img.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(img)
+	_pics[key] = [when, img, tex]
+	return [img, tex]
+
+
 ## A set piece: a part of the background cut out, drawn over the same place, sorted in depth with the heroes.
 func _add_piece(pd: Dictionary) -> void:
-	var image := Image.load_from_file(_scene_file(pd["image"]))
-	if image == null:
+	var got := _set_picture(_scene_file(pd["image"]))
+	if got.is_empty():
 		return
+	var image: Image = got[0]
 	var r: Array = pd["rect"]
 	var rect := Rect2(world.x * float(r[0]), world.y * float(r[1]), world.x * float(r[2]), world.y * float(r[3]))
 	# the background under it painted clean (tools/cut_piece.py --moves), for a piece the life of the scene moves
 	if pd.has("under"):
-		var under := Image.load_from_file(_scene_file(pd["under"]))
-		if under != null:
+		var ug := _set_picture(_scene_file(pd["under"]))
+		if not ug.is_empty():
+			var under: Image = ug[0]
 			var u := Sprite2D.new()
-			u.texture = ImageTexture.create_from_image(under)
+			u.texture = ug[1]
 			u.centered = false
 			u.position = rect.position
 			u.scale = rect.size / Vector2(under.get_size())
@@ -1924,7 +1953,7 @@ func _add_piece(pd: Dictionary) -> void:
 	var holder := Node2D.new()
 	holder.position = rect.position
 	var s := Sprite2D.new()
-	s.texture = ImageTexture.create_from_image(image)
+	s.texture = got[1]
 	s.centered = false
 	s.scale = rect.size / Vector2(image.get_size())
 	holder.add_child(s)
@@ -1999,15 +2028,15 @@ func _slide(s: float) -> Transform2D:
 
 
 func _add_backdrop(bd: Dictionary, i: int) -> void:
-	var img := Image.load_from_file(_scene_file(str(bd["image"])))
-	if img == null:
+	var got := _set_picture(_scene_file(str(bd["image"])), true)
+	if got.is_empty():
 		return
+	var img: Image = got[0]
 	var layer := CanvasLayer.new()
 	layer.layer = -120 + i
 	add_child(layer)
 	var spr := Sprite2D.new()
-	img.generate_mipmaps()
-	spr.texture = ImageTexture.create_from_image(img)
+	spr.texture = got[1]
 	spr.centered = false
 	spr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	var r: Array = bd.get("rect", [-0.2, 0.0, 1.4, 0.6])

@@ -490,6 +490,9 @@ func _finish_part(p: Part, pin := true) -> Part:
 ## hand's helper points follow the gloves: "grip" from the fist (that is what holds), "tip" from the open hand.
 ## which set (a folder in engine/hands): scene "gloves": "piying_red" ("glove" = the black leather ones)
 static var glove_set := "glove"
+## The parts' pictures as read from their files (decoded, alpha edges fixed): file -> [modified time, Image]. A player
+## builds the heroes anew for every shot (engine/player.gd); _load_image hands each build its own copy.
+static var _parts_read: Dictionary = {}
 ## REAL 3D HANDS instead of the drawn gloves (28.11; hand3d.gd, the open WebXR hand model); TADAM_HANDS_3D=0 turns them off
 static var hands_3d := OS.get_environment("TADAM_HANDS_3D") != "0"   # (28.11: the default - the owner: «лучшее что мы пробовали»)
 const HAND3D := preload("res://hand3d.gd")
@@ -716,11 +719,18 @@ func _load_image(path: String) -> Image:
 	if not FileAccess.file_exists(file):
 		push_warning("Puppet: no image '%s'" % path)
 		return null
+	# (read once a run: a player builds every hero anew for every shot; each build gets a copy, it may paint on it)
+	file = file.simplify_path()
+	var when := FileAccess.get_modified_time(file)
+	var have: Variant = _parts_read.get(file)
+	if have is Array and int(have[0]) == when:
+		return (have[1] as Image).duplicate() as Image
 	var image := Image.new()
 	if image.load_png_from_buffer(FileAccess.get_file_as_bytes(file)) != OK or image.is_empty():
 		return null
 	image.convert(Image.FORMAT_RGBA8)
 	image.fix_alpha_edges()      # no dark fringe when the part is rotated or scaled
+	_parts_read[file] = [when, image.duplicate()]
 	return image
 
 
