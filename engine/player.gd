@@ -37,6 +37,7 @@ extends Node
 const StageScript := preload("res://stage.gd")
 const StageScene := preload("res://stage.tscn")
 const FxScript := preload("res://fx.gd")
+const SoundScript := preload("res://sound.gd")
 
 const INK := Color(0.13, 0.12, 0.10, 0.82)
 const PAPER := Color(0.99, 0.97, 0.92)
@@ -138,6 +139,7 @@ func _ready() -> void:
 	_overlay()
 	if mode == "play" and web:
 		notes_on = false              # (the page draws its own buttons and words round the picture)
+		SoundScript.page = true       # (and plays the sounds: the engine tells it which, as they happen)
 		through = bool(plan.get("through", false))
 	elif mode == "play":
 		_hud()

@@ -28,6 +28,9 @@ const TAKE := ["get_hit"]
 const CHORDS := ["C", "G", "Am", "F"]
 const BAR := 2.0                # seconds a chord lasts
 
+## The site's player (engine/player.gd driven by a page): every noise is told to the page (window.tadamSound(name, db)),
+## which plays it; the engine itself runs without sound there.
+static var page := false
 var music: AudioStreamPlayer
 var ambience: AudioStreamPlayer
 var fx: Dictionary = {}         # name -> AudioStreamPlayer (several at once)
@@ -123,6 +126,11 @@ func _player(file: String, bus: String, loop := false) -> AudioStreamPlayer:
 
 ## A noise by name, now. `db`: louder or quieter than as recorded.
 func play(name: String, db := 0.0) -> void:
+	if page:
+		# (the site's player: the page plays it, the engine is silent there; nothing while a shot is stepped unseen)
+		if not AudioServer.is_bus_mute(0):
+			JavaScriptBridge.eval("window.tadamSound && window.tadamSound(%s, %s)" % [JSON.stringify(name), db], true)
+		return
 	if not fx.has(name):
 		var p := _player(name, "Fx")
 		if p == null:
