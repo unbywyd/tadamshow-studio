@@ -36,6 +36,7 @@ extends RefCounted
 ##              (the index finger out) | "auto"
 ##         contact: true = may touch the body
 ##         front: true = this arm is drawn over the other one (a hand raised across the body, over the other arm)
+##         hand_front: true = the hand alone is drawn over its sleeve and over a thing worn over the sleeves (a pipe)
 ##      or, instead of "at", the arm's own ANGLES (what is written is what is seen: the engine guesses nothing):
 ##         raise: degrees, 0 hanging straight down, 90 out level, 180 straight up, < 0 across the body
 ##         elbow: degrees (a NUMBER here), 0 straight, + the forearm turns on the way the arm rises (up when the
@@ -862,6 +863,7 @@ func _next_phase(r: Run) -> void:
 			if c.goal.has("at"):
 				c.now["exact"] = bool(c.goal.get("exact", false))
 			c.now["front"] = bool(c.goal.get("front", false))
+			c.now["hand_front"] = bool(c.goal.get("hand_front", false))
 			c.now["leaving"] = leaving
 			var at_spec: Variant = c.goal.get("at", null)
 			var was_front: bool = _elbow[ch] == "down" and not left_already   # leaving a place in front of the body (chin, chest)
@@ -1032,7 +1034,7 @@ func _advance_values(r: Run) -> void:
 						puppet.turn_fist(hd, lk)
 				c.now["look"] = lk
 		for key: String in c.goal:
-			if key in ["look", "contact", "jump", "forward", "walk", "speed", "seat", "grab", "release", "throw", "reach", "catch", "gait", "elbow", "_side", "exact", "free", "front"]:
+			if key in ["look", "contact", "jump", "forward", "walk", "speed", "seat", "grab", "release", "throw", "reach", "catch", "gait", "elbow", "_side", "exact", "free", "front", "hand_front"]:
 				continue
 			var spec: Variant = c.goal[key]
 			if ch.begins_with("arm") and key == "at":
@@ -1462,6 +1464,11 @@ func _apply() -> void:
 			part.sprite.z_index = part.z + lift_z
 		if arm_chain.end.over != null:
 			arm_chain.end.over.z_index = arm_chain.b.z + 1 + lift_z
+		# "hand_front": the HAND alone over its sleeve and what is worn over the sleeves (fingers on a pipe)
+		if c.owner != null and bool(c.now.get("hand_front", false)):
+			arm_chain.end.sprite.z_index = arm_chain.b.z + 3 + lift_z
+			if arm_chain.end.over != null:
+				arm_chain.end.over.z_index = arm_chain.b.z + 3 + lift_z
 		var exact: bool = c.owner != null and bool(c.now.get("exact", false))
 		var where: Vector2 = _cart(_stretch(ch, c.now["at"]) if exact else _fold_limit(_stretch(ch, c.now["at"])))
 		if _walk_w > 0.0 and c.owner == null:        # arms swing against the legs while walking

@@ -31,7 +31,8 @@
     },
     "contact": true,
     "look": "fist",
-    "elbow": "out"
+    "elbow": "out",
+    "hand_front": true
    },
    "arm_r": {
     "at": {
@@ -40,41 +41,44 @@
     },
     "contact": true,
     "look": "fist",
-    "elbow": "out"
+    "elbow": "out",
+    "hand_front": true
    },
    "head": -3
   },
   {
-   "time": 3.0,
+   "time": 3,
    "loop": true,
    "arm_l": {
     "at": {
      "to": "$item",
      "on": "up",
      "amp": [
-      0.0,
+      0,
       0.02
      ],
-     "rate": 2.0,
+     "rate": 2,
      "phase": 0.5
     },
     "contact": true,
     "look": "fist",
-    "elbow": "out"
+    "elbow": "out",
+    "hand_front": true
    },
    "arm_r": {
     "at": {
      "to": "$item",
      "on": "low",
      "amp": [
-      0.0,
+      0,
       0.025
      ],
-     "rate": 2.0
+     "rate": 2
     },
     "contact": true,
     "look": "fist",
-    "elbow": "out"
+    "elbow": "out",
+    "hand_front": true
    },
    "head": {
     "base": -3,
@@ -92,7 +96,7 @@
     "drop": {
      "base": 0.01,
      "amp": 0.012,
-     "rate": 1.0
+     "rate": 1
     }
    }
   },

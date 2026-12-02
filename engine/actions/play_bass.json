@@ -28,24 +28,22 @@
  ],
  "phases": [
   {
-   "time": 0.5,
+   "time": 0.65,
+   "ease": "inout",
    "arm_l": {
-    "at": {
-     "to": "$item",
-     "on": "pluck"
-    },
+    "raise": -31,
+    "elbow": -9,
+    "wrist": 59,
+    "look": "palm",
     "contact": true,
-    "elbow": "down",
-    "look": "fist"
+    "hand_front": true
    },
    "arm_r": {
-    "at": {
-     "to": "$item",
-     "on": "neck"
-    },
-    "contact": true,
-    "elbow": "down",
-    "look": "fist"
+    "raise": 5,
+    "elbow": 110,
+    "shoulder": -0.03,
+    "wrist": -79,
+    "look": "relaxed"
    },
    "head": -6
   },
@@ -53,43 +51,57 @@
    "time": 3,
    "loop": true,
    "arm_l": {
-    "at": {
-     "to": "$item",
-     "on": "pluck",
-     "amp": [
-      0.09,
-      0.02
-     ],
-     "rate": 1
+    "raise": {
+     "base": -31.5,
+     "amp": -9.5,
+     "rate": 0.63
     },
+    "elbow": -8.5,
+    "wrist": {
+     "base": 60,
+     "amp": 7,
+     "rate": 0.63
+    },
+    "look": "palm",
     "contact": true,
-    "elbow": "down",
-    "look": "fist"
+    "hand_front": true
    },
    "arm_r": {
-    "at": {
-     "to": "$item",
-     "on": "neck",
-     "amp": [
-      0,
-      0.07
-     ],
-     "rate": 0.25
+    "raise": {
+     "base": -2.5,
+     "amp": 26.5,
+     "rate": 0.63
     },
-    "contact": true,
-    "elbow": "down",
-    "look": "fist"
+    "elbow": {
+     "base": 112,
+     "amp": -10,
+     "rate": 0.63
+    },
+    "shoulder": -0.08,
+    "wrist": {
+     "base": -80,
+     "amp": 10,
+     "rate": 2
+    },
+    "look": "relaxed"
    },
    "head": {
     "base": -6,
-    "amp": 5,
-    "rate": 1
+    "amp": 4,
+    "rate": 0.63
    },
    "legs": {
     "drop": {
-     "base": 0.015,
-     "amp": 0.02,
-     "rate": 1
+     "base": 0.04,
+     "amp": 0.04,
+     "rate": 0.63,
+     "phase": 0.25
+    },
+    "shift": {
+     "base": 0.04,
+     "amp": 0.04,
+     "rate": 0.63,
+     "phase": 0.25
     }
    }
   },

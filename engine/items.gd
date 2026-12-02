@@ -369,6 +369,15 @@ func _fit(it: Item, mo: Object) -> void:
 ## Just over the part the card says (the chest: in front of the body), under the arms that play on it.
 func _wear_z(mo: Object, it: Item) -> int:
 	var w: Dictionary = it.def.get("wear", {})
+	# "under": a part it goes just under (a pipe under the hands that hold it: the fingers over it)
+	if w.has("under"):
+		var lo := 1000
+		for n: String in (w["under"] if w["under"] is Array else [w["under"]]):
+			var pu: Object = mo.puppet.parts.get(n)
+			if pu != null:
+				lo = mini(lo, pu.z)
+		if lo < 1000:
+			return lo - 1
 	var part: Object = mo.puppet.parts.get(str(w.get("over", "chest")))
 	return (part.z if part != null else 40) + 1
 

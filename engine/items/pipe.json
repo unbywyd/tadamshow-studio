@@ -10,8 +10,8 @@
  ],
  "wear": {
   "on": "mouth",
-  "dx": 0.0,
-  "dy": 0.0,
+  "dx": 0,
+  "dy": 0,
   "rot": -6,
   "over": "forearm_r"
  },
