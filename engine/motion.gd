@@ -385,6 +385,16 @@ func adopt(other: Variant) -> void:
 				puppet.turn_fist(h, chans[ch].now["look"])
 
 
+## A hand's look now: a name, or one that CHANGES by itself ({"swap": [a, b], "rate": hz, "phase": cycles}: a while
+## the swing of that rate and phase is up, b while it is down - a fist going down the strings, a palm coming back).
+func _look_now(r: Run, v: Variant) -> String:
+	if not (v is Dictionary):
+		return str(v)
+	var sw: Array = v.get("swap", ["auto", "auto"])
+	var s: float = sin(TAU * (float(v.get("rate", 1.0)) * r.speed * r.t + float(v.get("phase", 0.0))))
+	return str(sw[0] if s >= 0.0 else sw[1])
+
+
 ## The drawing a hand shows for a "look": its own drawing of it if it has one, else the back of the hand.
 func _skin_of(hand: String, look: String) -> String:
 	var v: String = SKIN_OF.get(look, "")
@@ -820,7 +830,7 @@ func _next_phase(r: Run) -> void:
 		elif ch.begins_with("arm") and c.goal.has("at"):
 			c.goal["aim_w"] = 0.0
 		if ch.begins_with("arm"):
-			var look: String = c.goal.get("look", c.now.get("look", "auto"))
+			var look: String = _look_now(r, c.goal.get("look", c.now.get("look", "auto")))
 			var hand: String = "hand_" + ch.right(1)
 			# a hand laid on the hero's OWN body (the face, the chest, the head: a landmark) has its palm on it, so it is
 			# the BACK of the hand we see - whatever the action says, and not the palm the raised hand would show
@@ -1010,6 +1020,17 @@ func _check_reached(r: Run) -> void:
 func _advance_values(r: Run) -> void:
 	for ch: String in r.owned:
 		var c: Chan = chans[ch]
+		if ch.begins_with("arm") and c.goal.get("look", null) is Dictionary:
+			var lk: String = _look_now(r, c.goal["look"])
+			var hd: String = "hand_" + ch.right(1)
+			if lk != str(c.now.get("look", "")) and not _fist_held(hd):
+				if lk == "auto":
+					puppet.release_skin(hd)
+				else:
+					puppet.set_skin(hd, _skin_of(hd, lk))
+					if lk in ["fist_side", "fist_palm", "thumb", "palm", "back"]:
+						puppet.turn_fist(hd, lk)
+				c.now["look"] = lk
 		for key: String in c.goal:
 			if key in ["look", "contact", "jump", "forward", "walk", "speed", "seat", "grab", "release", "throw", "reach", "catch", "gait", "elbow", "_side", "exact", "free", "front"]:
 				continue

@@ -62,11 +62,18 @@
     },
     "wrist": {
      "base": 6,
-     "amp": 25,
+     "amp": 35,
      "rate": 1.25,
      "phase": 0.25
     },
-    "look": "fist",
+    "look": {
+     "swap": [
+      "palm",
+      "fist"
+     ],
+     "rate": 1.25,
+     "phase": 0.25
+    },
     "contact": true
    },
    "arm_r": {
@@ -81,8 +88,18 @@
      "rate": 0.5
     },
     "shoulder": 0.16,
-    "wrist": -80,
-    "look": "relaxed"
+    "wrist": {
+     "base": -80,
+     "amp": 18,
+     "rate": 2.2
+    },
+    "look": {
+     "swap": [
+      "relaxed",
+      "fist"
+     ],
+     "rate": 1
+    }
    },
    "head": {
     "base": -4,
