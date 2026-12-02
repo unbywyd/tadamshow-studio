@@ -38,6 +38,7 @@ const StageScript := preload("res://stage.gd")
 const StageScene := preload("res://stage.tscn")
 const FxScript := preload("res://fx.gd")
 const SoundScript := preload("res://sound.gd")
+const VideoHead := preload("res://video_head.gd")
 
 const INK := Color(0.13, 0.12, 0.10, 0.82)
 const PAPER := Color(0.99, 0.97, 0.92)
@@ -392,6 +393,7 @@ func _play_tick() -> void:
 			while _acc >= 1.0 and not paused:
 				_acc -= 1.0
 				_one_step()
+		_sync_faces(false)
 		_web_tell()
 		return
 	while not _seq.is_empty() and int(_seq[0][0]) <= _ticks:
@@ -449,12 +451,36 @@ func _set_paused(on: bool) -> void:
 func _sync_sound() -> void:
 	var live := not paused and is_equal_approx(speed, 1.0)
 	AudioServer.set_bus_mute(0, not live)
+	_sync_faces(true)
 	if audio == null:
 		return
 	if live:
 		audio.play(float(shots[k].get("start", 0.0)) + int(stage.step_no) / 60.0)
 	elif audio.playing:
 		audio.stop()
+
+
+## The recorded faces (a clip plays on its own clock) follow the stage's: the clip's second is the shot's second,
+## paused with the player, as slow as it. Jumping round a shot, building one played up to a step unseen, a pause or
+## another speed set them on that second (`force`); while playing only a clip gone off by more than a little is.
+func _sync_faces(force: bool) -> void:
+	if stage == null:
+		return
+	var t: float = int(stage.step_no) / 60.0
+	for id: String in stage.actors:
+		var a: Variant = stage.actors[id]
+		for vp: Variant in [a.player, a.mouth_player]:
+			if vp == null or not is_instance_valid(vp) or not (vp as VideoStreamPlayer).is_playing() and not (vp as VideoStreamPlayer).paused:
+				continue
+			var p := vp as VideoStreamPlayer
+			var n: float = p.get_stream_length()
+			var end := n - VideoHead.HOLD_BEFORE_END if n > 0.0 else 1e9
+			var want := minf(t, end)
+			p.speed_scale = speed
+			if force or absf(p.stream_position - want) > 0.12:
+				p.stream_position = want
+			# (past its end the clip stays paused on its last frame, as VideoHead.hold_end leaves it)
+			p.paused = paused or t >= end
 
 
 func _publish_soon() -> void:
@@ -987,6 +1013,7 @@ func _web_commands() -> void:
 		if c.has("speed"):
 			speed = clampf(float(c["speed"]), 0.1, 2.0)
 			_acc = 0.0
+			_sync_faces(true)
 		if c.get("go", null) is Array:
 			if fresh:
 				k = -1              # (built anew even when it is the same shot)
