@@ -93,13 +93,7 @@
      "amp": 18,
      "rate": 2.2
     },
-    "look": {
-     "swap": [
-      "relaxed",
-      "fist"
-     ],
-     "rate": 1
-    }
+    "look": "relaxed"
    },
    "head": {
     "base": -4,
