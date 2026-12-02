@@ -1465,7 +1465,8 @@ func _apply() -> void:
 		if arm_chain.end.over != null:
 			arm_chain.end.over.z_index = arm_chain.b.z + 1 + lift_z
 		# "hand_front": the HAND alone over its sleeve and what is worn over the sleeves (fingers on a pipe)
-		if c.owner != null and bool(c.now.get("hand_front", false)):
+		var hand_front: bool = c.owner != null and bool(c.now.get("hand_front", false))
+		if hand_front:
 			arm_chain.end.sprite.z_index = arm_chain.b.z + 3 + lift_z
 			if arm_chain.end.over != null:
 				arm_chain.end.over.z_index = arm_chain.b.z + 3 + lift_z

@@ -564,6 +564,11 @@ func _held(it: Item, dt: float) -> void:
 	var want_pos := fist
 	var want_rot := 0.0
 	var outward: float = signf(fist.x - mo.puppet.body_position().x)
+	# a hand said "hand_front" by its action (drumsticks): the thing goes UNDER the fist - under the glove's oval that
+	# peeps from the sleeve, coming out from it - not over it as a held thing is drawn otherwise
+	var hch: String = "arm_" + it.hands[0].right(1)
+	var hf: bool = mo.chans.has(hch) and bool((mo.chans[hch] as Object).now.get("hand_front", false))
+	it.node.z_index = mo.puppet.parts[it.hands[0]].z - 1 if hf else _z(mo, it.hands[0], it)
 	if mo.view == "side":
 		outward = mo.facing
 	if outward == 0.0:
