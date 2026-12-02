@@ -477,6 +477,9 @@ func _sync_faces(force: bool) -> void:
 			var end := n - VideoHead.HOLD_BEFORE_END if n > 0.0 else 1e9
 			var want := minf(t, end)
 			p.speed_scale = speed
+			# (on the site the page plays the words: the frame may not sound before a tap in it, so it never does)
+			if web:
+				p.volume_db = -80.0
 			if force or absf(p.stream_position - want) > 0.12:
 				p.stream_position = want
 			# (past its end the clip stays paused on its last frame, as VideoHead.hold_end leaves it)
