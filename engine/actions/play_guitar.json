@@ -45,12 +45,13 @@
      "on": "fret"
     },
     "contact": true,
+    "elbow": "down",
     "look": "fist"
    },
    "head": -4
   },
   {
-   "time": 3.0,
+   "time": 3,
    "loop": true,
    "arm_l": {
     "at": {
@@ -60,7 +61,7 @@
       0.02,
       0.11
      ],
-     "rate": 2.0
+     "rate": 2
     },
     "contact": true,
     "elbow": "down",
@@ -77,18 +78,19 @@
      "rate": 0.25
     },
     "contact": true,
+    "elbow": "down",
     "look": "fist"
    },
    "head": {
     "base": -4,
     "amp": 4,
-    "rate": 1.0
+    "rate": 1
    },
    "legs": {
     "drop": {
      "base": 0.01,
      "amp": 0.012,
-     "rate": 1.0
+     "rate": 1
     }
    }
   },
