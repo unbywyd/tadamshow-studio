@@ -117,7 +117,17 @@ func add(id: String, card: String, at: Vector2, extra: Dictionary = {}) -> Item:
 	if FileAccess.file_exists(base + ".json"):
 		def = JSON.parse_string(FileAccess.get_file_as_string(base + ".json"))
 	def.merge(extra, true)
-	var img := Image.load_from_file(ProjectSettings.globalize_path(base + ".png"))
+	var pic: String = ProjectSettings.globalize_path(base + ".png")
+	var img: Image = null
+	if base.begins_with("res://") and OS.has_feature("template"):
+		# (an exported engine, the site's: no folder on a disk, the pack holds the picture as imported)
+		pic = base + ".png"
+		var tex := load(pic) as Texture2D
+		img = tex.get_image() if tex != null else null
+		if img != null and img.is_compressed():
+			img.decompress()
+	else:
+		img = Image.load_from_file(pic)
 	var it := Item.new()
 	it.id = id
 	it.def = def
@@ -127,7 +137,7 @@ func add(id: String, card: String, at: Vector2, extra: Dictionary = {}) -> Item:
 	it.grip = Vector2(g[0], g[1])
 	it.node = Sprite2D.new()
 	it.node.texture = ImageTexture.create_from_image(img)
-	it.reel = Frames.reel(it.node, ProjectSettings.globalize_path(base + ".png"), img, def.get("frames"))
+	it.reel = Frames.reel(it.node, pic, img, def.get("frames"))
 	it.node.centered = false
 	it.node.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	it.node.scale = Vector2.ONE * it.k

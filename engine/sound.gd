@@ -162,6 +162,9 @@ func step(heroes: Array) -> void:
 		_duck = move_toward(_duck, DUCK if talking else 0.0, DUCK_SPEED / 60.0)
 		music.volume_db = _music_db + _duck
 	if not on:
+		# (the shot's own noises are off; an instrument being played is still heard: it is what the hero does)
+		for h: Array in heroes:
+			_beats(h[0], clampf(linear_to_db(float(h[2])), -14.0, 0.0))
 		return
 	for h: Array in heroes:
 		var mo: Object = h[0]
@@ -250,5 +253,6 @@ func _note(name: String, count: int) -> String:
 
 func _has(name: String) -> bool:
 	if not _files.has(name):
-		_files[name] = FileAccess.file_exists(ProjectSettings.globalize_path("res://sounds").path_join(name + ".wav")) or 				FileAccess.file_exists(_dir.path_join(name + ".wav"))
+		# (res://sounds itself too: the site's exported engine has no folder on a disk, its pack has the files)
+		_files[name] = ResourceLoader.exists("res://sounds/%s.wav" % name) or FileAccess.file_exists(ProjectSettings.globalize_path("res://sounds").path_join(name + ".wav")) or 				FileAccess.file_exists(_dir.path_join(name + ".wav"))
 	return _files[name]

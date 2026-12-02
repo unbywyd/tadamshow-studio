@@ -978,6 +978,21 @@ func _command(line: Dictionary) -> void:
 				params["item"] = "@" + str(line["item"])
 			elif held != "":
 				params["item"] = "@" + held
+		# playing an instrument as a gesture ("do": "play_accordion") with nothing to play in the hands: the hero gets
+		# the instrument and plays it ("play": "accordion"), as a person who chose «играть на гармошке» means
+		if act.begins_with("play_") and not params.has("item") and FileAccess.file_exists("res://items/%s.json" % act.trim_prefix("play_")):
+			# (what it held is put away while it plays: the hands are on the instrument)
+			for pid: String in a.props:
+				var held_prop: Sprite2D = a.props[pid]
+				if held_prop.visible:
+					held_prop.visible = false
+					mo.holding.erase(held_prop.get_meta("hand"))
+					a.puppet.release_skin(held_prop.get_meta("hand"))
+			var pl := {"play": act.trim_prefix("play_")}
+			if line.has("duration"):
+				pl["for"] = line["duration"]
+			_play_command(a, pl)
+			act = ""                     # (given and played: nothing more to start)
 		match act:
 			"stamp_left", "stamp_right":
 				params["side"] = act.trim_prefix("stamp_")
@@ -990,7 +1005,7 @@ func _command(line: Dictionary) -> void:
 				a.back_to = [a.playing[act], line["_back_to"]]
 			elif not a.back_to.is_empty() and actions()[act].get("view", "") != "":
 				a.back_to[0] = a.playing[act]       # still in the view it was turned to: back after THIS one
-		else:
+		elif act != "":
 			push_warning("stage: no action '%s'" % act)
 	var stop: Variant = line.get("stop", null)
 	if stop is String:

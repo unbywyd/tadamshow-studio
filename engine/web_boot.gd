@@ -15,6 +15,7 @@ extends Node
 
 const Stage := preload("res://stage.gd")
 const PlayerScript := preload("res://player.gd")
+const SoundScript := preload("res://sound.gd")
 
 ## Files come down on LANES requests at once (one after another, ~100 files took most of a minute), in big chunks:
 ## HTTPRequest hands over one chunk per frame, and at the default 64 KB a 3 MB picture took 45 frames.
@@ -163,6 +164,9 @@ func _begin() -> void:
 		var film := Film.new()
 		film.shots = _shots
 		film.record = _param("rec") != ""
+		# a film being made: every noise of the shots is told to the page (window.tadamSound) as it happens, so the
+		# page can have it put into the film's sound (the engine itself is silent in a browser)
+		SoundScript.page = film.record
 		film.boot_id = get_instance_id()
 		get_tree().root.add_child.call_deferred(film)
 		return
