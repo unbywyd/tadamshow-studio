@@ -1029,7 +1029,41 @@ func _web_commands() -> void:
 		if c.has("play"):
 			_at_end = false
 			_set_paused(not bool(c["play"]))
+		if c.get("listen", null) is Array:
+			_listen(c["listen"])
 		_cmd_done = int(c.get("n", _cmd_done))
+
+
+## THE NOISES OF SHOTS, listed for the studio: every shot asked is built and played through unseen and unheard, every
+## noise written down (sound.gd "listen"); then the player stands where it stood. The list goes to the page:
+## window.tadamNoises = {"<shot index>": [{key, name, t, db, off}]}, and window.tadamNoisesN counts the answers.
+var _noises_told := 0
+func _listen(which: Array) -> void:
+	if stage == null:
+		return
+	var back := k
+	var at := int(stage.step_no)
+	var quiet := AudioServer.is_bus_mute(0)
+	AudioServer.set_bus_mute(0, true)
+	var out := {}
+	for v: Variant in which:
+		var i := int(v)
+		if i < 0 or i >= shots.size():
+			continue
+		SoundScript.listen = []
+		k = -1
+		_shot(i)
+		var n := _steps_of(i)
+		while int(stage.step_no) < n:
+			stage._physics_process(STEP)
+		out[str(i)] = SoundScript.listen
+		SoundScript.listen = null
+	k = -1
+	_seek(clampi(back, 0, shots.size() - 1), at)
+	AudioServer.set_bus_mute(0, quiet)
+	_sync_sound()
+	_noises_told += 1
+	JavaScriptBridge.eval("window.tadamNoises = Object.assign(window.tadamNoises || {}, %s); window.tadamNoisesN = %d" % [JSON.stringify(out), _noises_told], true)
 
 
 func _web_tell() -> void:

@@ -31,6 +31,15 @@ const BAR := 2.0                # seconds a chord lasts
 ## The site's player (engine/player.gd driven by a page): every noise is told to the page (window.tadamSound(name, db)),
 ## which plays it; the engine itself runs without sound there.
 static var page := false
+## THE NOISES OF A SHOT, BY HAND (the site's studio): every noise has a key, its kind and its count in the shot
+## ("step:3": the shot's 4th step, "bass:0": its first note of the double bass; the kind is the sound's name without
+## its chord and turn: bass_C_2 → bass). scene.json "noises": {"bass:3": {"off": true}, "step:0": {"db": -10}}: that
+## noise is not made, or made quieter. A shot plays the same every time, so the keys are the same every time.
+## `listen`: an Array while the player goes through a shot unseen to list its noises ({key, name, t, db, off}):
+## then nothing is made, every noise is written down (the ones taken away too: they can be brought back).
+static var listen: Variant = null
+var _hand: Dictionary = {}      # key -> {"off": true} | {"db": -10}
+var _count: Dictionary = {}     # kind -> noises of it so far in this shot
 var music: AudioStreamPlayer
 var ambience: AudioStreamPlayer
 var fx: Dictionary = {}         # name -> AudioStreamPlayer (several at once)
@@ -56,6 +65,7 @@ func setup(host: Node, spec: Dictionary, scene_dir: String) -> void:
 	_bus("Fx")
 	_voice = AudioServer.get_bus_index("Voice")
 	on = bool(spec.get("sfx", true))
+	_hand = spec.get("noises", {}) if spec.get("noises", {}) is Dictionary else {}
 	if spec.has("music"):
 		_set_music(spec["music"])
 	if spec.has("ambience"):
@@ -124,8 +134,31 @@ func _player(file: String, bus: String, loop := false) -> AudioStreamPlayer:
 	return p
 
 
+## A noise's kind: its name without a chord and a turn (bass_C_2, guitar_Am, drum_1 → bass, guitar, drum).
+static var _kind_re: RegEx = null
+static func kind_of(name: String) -> String:
+	var k := name
+	if _kind_re == null:
+		_kind_re = RegEx.create_from_string("^(.+?)(?:_(?:C|G|Am|F))?(?:_[0-9]+)?$")
+	var m := _kind_re.search(name)
+	if m != null:
+		k = m.get_string(1)
+	return k
+
+
 ## A noise by name, now. `db`: louder or quieter than as recorded.
 func play(name: String, db := 0.0) -> void:
+	# (counted, taken away or made quieter by hand: see "noises")
+	var kind := kind_of(name)
+	var key := "%s:%d" % [kind, int(_count.get(kind, 0))]
+	_count[kind] = int(_count.get(kind, 0)) + 1
+	var hand: Dictionary = _hand.get(key, {}) if _hand.get(key, {}) is Dictionary else {}
+	if listen != null:
+		(listen as Array).append({"key": key, "name": name, "t": snappedf(_n / 60.0, 0.001), "db": db + float(hand.get("db", 0.0)), "off": bool(hand.get("off", false))})
+		return
+	if bool(hand.get("off", false)):
+		return
+	db += float(hand.get("db", 0.0))
 	if page:
 		# (the site's player: the page plays it, the engine is silent there; nothing while a shot is stepped unseen)
 		if not AudioServer.is_bus_mute(0):
