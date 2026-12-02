@@ -11,13 +11,19 @@
   "spots": {
    "strum": [
     "arm_l",
-    0.3,
-    0.75
+    {
+     "raise": 57.5,
+     "elbow": -123.5
+    }
    ],
    "fret": [
     "arm_r",
-    0.75,
-    0.12
+    {
+     "raise": 13,
+     "elbow": 77,
+     "shoulder": 0.16,
+     "dy": -0.1
+    }
    ]
   },
   "fit": [

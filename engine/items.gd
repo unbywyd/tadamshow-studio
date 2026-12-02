@@ -384,12 +384,24 @@ func _stands(it: Item) -> bool:
 	return false
 
 
-## Where a spot of a worn thing goes: [arm, out, down] arm lengths from that arm's shoulder, or ["floor", dx].
+## Where a spot of a worn thing goes: [arm, out, down] arm lengths from that arm's shoulder, or ["floor", dx],
+## or [arm, {"raise", "elbow", "shoulder", "dx", "dy"}]: where that arm's hand is when the action holds it at those ANGLES (the
+## action's own pose, with this hero's own upper arm and forearm: the thing comes to the hands, whoever plays it).
 func _wear_target(mo: Object, t: Array) -> Vector2:
 	var body: Vector2 = mo.puppet.body_position()
 	if str(t[0]) == "floor":
 		return Vector2(body.x + float(t[1]) * mo.arm, float(mo.floor_y))
 	var ch: String = str(t[0])
+	if t.size() == 2 and t[1] is Dictionary:
+		var pose: Dictionary = t[1]
+		var c: Variant = mo.puppet.chains["hand_" + ch.right(1)]
+		var a1: float = c.l1 / (c.l1 + c.l2)
+		var r0: float = deg_to_rad(float(pose.get("raise", 0.0)))
+		var e0: float = deg_to_rad(float(pose.get("elbow", 0.0)))
+		var at := Vector2(a1 * sin(r0) + (1.0 - a1) * sin(r0 + e0), a1 * cos(r0) + (1.0 - a1) * cos(r0 + e0) - float(pose.get("shoulder", 0.0)))
+		# ("dx", "dy": from the wrist to where the thing is held, arm lengths: out, down - the middle of a palm turned up)
+		at += Vector2(float(pose.get("dx", 0.0)), float(pose.get("dy", 0.0)))
+		return mo._shoulder_at(ch, body) + Vector2(at.x * mo._sign(ch), at.y) * mo.arm
 	return mo._shoulder_at(ch, body) + Vector2(float(t[1]) * mo._sign(ch), float(t[2])) * mo.arm
 
 
