@@ -201,6 +201,29 @@ def test_a_world_action_is_checked_on_the_proof_bodies(tmp_path):
     assert not any(i.code.startswith("action_") for i in check.check_world(root))
 
 
+def test_the_window_gets_the_world_s_locations_as_a_shot_gets_them(tmp_path):
+    """docs/environment-tz.md О2: every set of the world is a LOCATION the window can put the heroes in: its pictures
+    as absolute paths, its living background and light passed on (resolve.py _set_part), its title; a set naming an
+    unsafe file is left out."""
+    root = _world(tmp_path)
+    slug = sorted(p.name for p in (root / "sets").iterdir())[0]
+    sj = root / "sets" / slug / "set.json"
+    st = json.loads(sj.read_text(encoding="utf-8"))
+    st["life"] = [{"kind": "glow", "at": [0.3, 0.4]}]
+    st["name"] = {"ru": "Бюро"}
+    sj.write_text(json.dumps(st), encoding="utf-8")
+    cfg = workshop.config(root, None, with_proof=False)
+    loc = {l["id"]: l for l in cfg["locations"]}[slug]
+    assert loc["title"] == "Бюро"
+    assert loc["scene"]["life"] == st["life"]
+    assert Path(loc["scene"]["background"]).is_absolute() and Path(loc["scene"]["background"]).exists()
+    assert all(Path(p["image"]).is_absolute() for p in loc["scene"].get("pieces", []))
+    assert cfg["worlds"] and all("locations" in w for w in cfg["worlds"])
+    st["background"] = "../../evil.png"
+    sj.write_text(json.dumps(st), encoding="utf-8")
+    assert slug not in {l["id"] for l in workshop.config(root, None, with_proof=False)["locations"]}
+
+
 @needs_godot
 def test_the_window_keeps_a_pose_and_gives_it_back(tmp_path):
     """Pull the right hand, fix the pose, go back to rest, pick the pose from the list: the hand is where it was

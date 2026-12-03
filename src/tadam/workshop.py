@@ -136,12 +136,32 @@ def remember(root: Path | str) -> None:
     write_json(recent_file(), rec[:12], indent=1)
 
 
+def locations(root: Path | str | None) -> list[dict]:
+    """The world's LOCATIONS (its sets: docs/environment-tz.md) as the window shows them: each one's scene part as a
+    shot gets it (resolve.py: the pictures as absolute paths, its life, light, colour), its title. A set that names an
+    unsafe file or has no picture is left out."""
+    if root is None:
+        return []
+    from tadam import resolve
+    w = World(Path(root))
+    out = []
+    for slug in w.sets():
+        part, bad = resolve._set_part(w, slug)
+        if bad or not part.get("background"):
+            continue
+        st, _ = read_json(w.set_dir(slug) / "set.json")
+        name = st.get("name") if isinstance(st, dict) else None
+        title = name.get("ru") or name.get("en") if isinstance(name, dict) else name
+        out.append({"id": slug, "title": str(title or slug), "scene": part})
+    return out
+
+
 def world_entry(root: Path | str, core: bool = False) -> dict:
     root = Path(root).resolve()
     acts = (root / "actions").as_posix()
     return {"root": root.as_posix(), "title": world_title(root), "heroes": _heroes_of(root),
             "state_dir": state_dir(root).resolve().as_posix(), "actions_dir": acts,
-            "save_dir": (engine_dir() / "actions").resolve().as_posix() if core else acts}
+            "save_dir": (engine_dir() / "actions").resolve().as_posix() if core else acts, "locations": locations(root)}
 
 
 def config(root: Path | str | None, hero: str | None = None, core: bool = False, with_proof: bool = True) -> dict:
@@ -167,6 +187,7 @@ def config(root: Path | str | None, hero: str | None = None, core: bool = False,
     cfg["world"] = Path(root).resolve().as_posix() if root is not None else ""
     cfg["world_title"] = world_title(root) if root is not None else ""
     cfg["worlds"] = [world_entry(r, core) for r in known_worlds(root)]
+    cfg["locations"] = locations(root)
     return cfg
 
 

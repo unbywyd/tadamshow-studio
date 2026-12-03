@@ -4,6 +4,8 @@ extends "res://stage.gd"
 ##
 ##   tadam workshop [hero]          (it writes the config and opens this scene: --config=<file.json>)
 ##
+## «Локация» (docs/environment-tz.md О2): the heroes stand on the bare floor or in one of the world's sets, with its
+## base, far layers, pieces, living background and light, as a shot on it has them.
 ## The stage on the left with its clock under the hero (pause, a frame, 0.25x / 0.5x / 1x, round and round, the
 ## trail of the hands and feet, breathing); the panel on the right: who is on the stage, and two modes:
 ##   ДЕЙСТВИЯ   every action of the library and of this world as tiles by group, with a search; how to play it
@@ -76,6 +78,7 @@ static var pair_x: Array = [0.37, 0.63]   # a pair: where each stands, a share o
 static var pair_edit := 0           # a pair: whose pose the dots change (0 the left one, 1 the right one)
 static var pair_pose: Array = [{}, {}]   # a pair: the pose of each (pose_now is the edited one's)
 static var tab := 0                 # 0 actions, 1 poses
+static var location := ""           # the LOCATION the heroes stand in (a set of the world: cfg.locations), "" = the bare floor
 static var poses: Array = []        # [{pose, time, ease, hold}]
 static var pose_now: Dictionary = {}
 static var chosen := ""             # the action chosen last
@@ -193,6 +196,15 @@ func _ready() -> void:
 			x = float(pair_x[i])
 		acts.append({"id": h["id"], "puppet": h["dir"], "x": x, "height": float(h.get("height", 0.36)) * k})
 	preset = {"floor": 0.84, "seconds": 99999, "actors": acts, "items": [], "script": []}
+	# in a location (docs/environment-tz.md О2): its base, far layers, pieces, living background and light, as a shot
+	# on it has them; the heroes stand on its floor
+	var loc := _location_def(location)
+	if loc.is_empty():
+		location = ""
+	else:
+		var part: Dictionary = loc.get("scene", {})
+		for key: String in part:
+			preset[key] = part[key]
 	# the window's base is the stage AND the panel: a narrower window shrinks both, a wider one widens the panel
 	get_tree().root.content_scale_size = Vector2i(int(SIZE.x + PANEL_W), int(SIZE.y))
 	camera_on = false
@@ -996,6 +1008,17 @@ func _build_panel() -> void:
 	if has.size() == 1:
 		col.add_child(_help("Нарисован только вид спереди: наши герои смотрят на зрителя."))
 
+	# the location: the bare floor, or one of the world's
+	var locs: Array = cfg.get("locations", [])
+	if not locs.is_empty():
+		var lopts: Array = [["Пустая сцена", ""]]
+		for l: Dictionary in locs:
+			lopts.append([str(l.get("title", l["id"])), str(l["id"])])
+		col.add_child(_line("Локация", _seg(lopts, location, func(v: String) -> void:
+			location = v
+			_log("location", "локация «%s»" % (str(_location_def(v).get("title", v)) if v != "" else "пустая сцена"))
+			_reload())))
+
 	# the two modes
 	var modes := HBoxContainer.new()
 	modes.add_theme_constant_override("separation", 8)
@@ -1040,6 +1063,8 @@ func _switch_world(w: Dictionary) -> void:
 	cfg["world_title"] = w["title"]
 	world_actions_dir = str(w["actions_dir"])
 	_actions.clear()
+	cfg["locations"] = w.get("locations", [])
+	location = ""
 	var hs: Array = w.get("heroes", [])
 	hero_id = str(hs[0]["id"]) if not hs.is_empty() else ""
 	row = "one"
@@ -1049,6 +1074,16 @@ func _switch_world(w: Dictionary) -> void:
 	_cmd_seen = 0
 	_load_poses()
 	get_tree().reload_current_scene()
+
+
+## A location of the world by its id ({} when there is none).
+func _location_def(id: String) -> Dictionary:
+	if id == "":
+		return {}
+	for l: Variant in cfg.get("locations", []):
+		if l is Dictionary and str(l.get("id", "")) == id:
+			return l
+	return {}
 
 
 func _show_mode(i: int) -> void:
@@ -3055,7 +3090,7 @@ func _write_state() -> void:
 		return
 	DirAccess.make_dir_recursive_absolute(dir)
 	var a := _main()
-	var st := {"world": cfg.get("world", ""), "world_title": cfg.get("world_title", ""), "hero": hero_id, "row": row, "partner": partner_id if row == "pair" else "", "pair_edit": pair_edit, "tab": ["mechanics", "poses"][tab], "action": chosen, "side": _side, "elbow": _elbow_say,
+	var st := {"world": cfg.get("world", ""), "world_title": cfg.get("world_title", ""), "location": location, "hero": hero_id, "row": row, "partner": partner_id if row == "pair" else "", "pair_edit": pair_edit, "tab": ["mechanics", "poses"][tab], "action": chosen, "side": _side, "elbow": _elbow_say,
 		"view": a.view if a != null else "front", "pose": pose_now, "poses": poses.size(), "pose_selected": _sel + 1,
 		"cmd_seen": _cmd_seen, "at": Time.get_datetime_string_from_system(false, true)}
 	var f := FileAccess.open(dir.path_join("state.json"), FileAccess.WRITE)
@@ -3184,6 +3219,9 @@ func _scripted() -> void:
 			"rest":
 				pose_now = rest_pose()
 				_apply_pose()
+			"loc":                         # loc:<id> (loc: = the bare floor): as the «Локация» buttons do
+				location = bits[1] if bits.size() > 1 else ""
+				_reload()
 			"partner":                     # partner:<id>: the one on the right of the pair
 				partner_id = bits[1]
 				_reload()
