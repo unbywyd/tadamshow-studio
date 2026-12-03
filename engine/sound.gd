@@ -34,7 +34,7 @@ static var page := false
 ## THE NOISES OF A SHOT, BY HAND (the site's studio): every noise has a key, its kind and its count in the shot
 ## ("step:3": the shot's 4th step, "bass:0": its first note of the double bass; the kind is the sound's name without
 ## its chord and turn: bass_C_2 → bass). scene.json "noises": {"bass:3": {"off": true}, "step:0": {"db": -10}}: that
-## noise is not made, or made quieter. A shot plays the same every time, so the keys are the same every time.
+## noise is not made, or made quieter; by a kind ("guitar": {"db": -20}) every one of it, added to a noise's own. A shot plays the same every time, so the keys are the same every time.
 ## `listen`: an Array while the player goes through a shot unseen to list its noises ({key, name, t, db, off}):
 ## then nothing is made, every noise is written down (the ones taken away too: they can be brought back).
 var listen: Variant = null
@@ -152,13 +152,17 @@ func play(name: String, db := 0.0) -> void:
 	var kind := kind_of(name)
 	var key := "%s:%d" % [kind, int(_count.get(kind, 0))]
 	_count[kind] = int(_count.get(kind, 0)) + 1
-	var hand: Dictionary = _hand.get(key, {}) if _hand.get(key, {}) is Dictionary else {}
+	# (by its key, and all of its kind: the shot's and the scene's; louder / quieter add up, taken away anywhere is gone)
+	var one: Dictionary = _hand.get(key, {}) if _hand.get(key, {}) is Dictionary else {}
+	var all: Dictionary = _hand.get(kind, {}) if _hand.get(kind, {}) is Dictionary else {}
+	var off := bool(one.get("off", false)) or bool(all.get("off", false))
+	var hand_db := float(one.get("db", 0.0)) + float(all.get("db", 0.0))
 	if listen != null:
-		(listen as Array).append({"key": key, "name": name, "t": snappedf(_n / 60.0, 0.001), "db": db + float(hand.get("db", 0.0)), "off": bool(hand.get("off", false))})
+		(listen as Array).append({"key": key, "name": name, "t": snappedf(_n / 60.0, 0.001), "db": db + hand_db, "off": off})
 		return
-	if bool(hand.get("off", false)):
+	if off:
 		return
-	db += float(hand.get("db", 0.0))
+	db += hand_db
 	if page:
 		# (the site's player: the page plays it, the engine is silent there; nothing while a shot is stepped unseen)
 		if not AudioServer.is_bus_mute(0):
