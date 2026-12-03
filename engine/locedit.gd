@@ -89,7 +89,7 @@ func page() -> Control:
 	_show_info()
 	# the outline of the chosen piece, over the stage
 	var top := CanvasLayer.new()
-	top.layer = 15
+	top.layer = 110                         # (over the grade: the outline stays bright)
 	ws.add_child(top)
 	_outline = Outline.new()
 	_outline.ed = self

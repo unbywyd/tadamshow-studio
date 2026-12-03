@@ -869,7 +869,7 @@ func _fit_panel() -> void:
 
 func _build_panel() -> void:
 	var layer := CanvasLayer.new()
-	layer.layer = 20
+	layer.layer = 120                  # (over the scene's colour grade and vignette, 50 and 60: the panel stays clear)
 	add_child(layer)
 	var bg := PanelContainer.new()
 	bg.position = Vector2(SIZE.x, 0)
@@ -1598,7 +1598,7 @@ func _fill_poses() -> void:
 ## The clock, under the hero on the stage's floor: pause, a frame, the speed, round and round, trail, breathing.
 func _build_clock() -> void:
 	var layer := CanvasLayer.new()
-	layer.layer = 21
+	layer.layer = 121
 	add_child(layer)
 	_below = ColorRect.new()              # (the floor goes on under the stage when the window is taller)
 	_below.color = C_CONTROL
