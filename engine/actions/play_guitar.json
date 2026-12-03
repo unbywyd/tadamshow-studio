@@ -45,8 +45,8 @@
      "on": "fret"
     },
     "contact": true,
-    "elbow": "down",
-    "look": "fist"
+    "elbow": "up",
+    "look": "relaxed"
    },
    "head": -4
   },
@@ -78,8 +78,8 @@
      "rate": 0.25
     },
     "contact": true,
-    "elbow": "down",
-    "look": "fist"
+    "elbow": "up",
+    "look": "relaxed"
    },
    "head": {
     "base": -4,

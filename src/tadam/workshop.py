@@ -152,7 +152,7 @@ def locations(root: Path | str | None) -> list[dict]:
         st, _ = read_json(w.set_dir(slug) / "set.json")
         name = st.get("name") if isinstance(st, dict) else None
         title = name.get("ru") or name.get("en") if isinstance(name, dict) else name
-        out.append({"id": slug, "title": str(title or slug), "scene": part})
+        out.append({"id": slug, "title": str(title or slug), "dir": w.set_dir(slug).resolve().as_posix(), "scene": part})
     return out
 
 

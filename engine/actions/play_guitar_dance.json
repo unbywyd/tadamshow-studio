@@ -1,0 +1,137 @@
+{
+ "id": "play_guitar_dance",
+ "title": "играть на гитаре, зажигая",
+ "group": "music",
+ "params": {
+  "item": "@item"
+ },
+ "test_items": [
+  {
+   "id": "item",
+   "card": "guitar",
+   "held": "wear"
+  }
+ ],
+ "beats": [
+  {
+   "arm": "arm_l",
+   "on": "down",
+   "sound": "guitar",
+   "min": 0.04
+  },
+  {
+   "arm": "arm_l",
+   "on": "up",
+   "sound": "guitar",
+   "min": 0.04,
+   "db": -7
+  }
+ ],
+ "phases": [
+  {
+   "time": 0.45,
+   "arm_l": {
+    "at": {
+     "to": "$item",
+     "on": "strum"
+    },
+    "contact": true,
+    "elbow": "down",
+    "look": "fist"
+   },
+   "arm_r": {
+    "at": {
+     "to": "$item",
+     "on": "fret"
+    },
+    "contact": true,
+    "elbow": "up",
+    "look": "relaxed"
+   },
+   "head": -4
+  },
+  {
+   "time": 0.8,
+   "loop": true,
+   "arm_l": {
+    "at": {
+     "to": "$item",
+     "on": "strum",
+     "amp": [
+      0.02,
+      0.11
+     ],
+     "rate": 2
+    },
+    "contact": true,
+    "elbow": "down",
+    "look": "fist"
+   },
+   "arm_r": {
+    "at": {
+     "to": "$item",
+     "on": "fret",
+     "amp": [
+      0.05,
+      -0.035
+     ],
+     "rate": 0.25
+    },
+    "contact": true,
+    "elbow": "up",
+    "look": "relaxed"
+   },
+   "head": {
+    "tilt": {
+     "base": 0,
+     "amp": 18,
+     "rate": 0.5,
+     "phase": 0.25
+    },
+    "drop": {
+     "base": 0.04,
+     "amp": 0.04,
+     "rate": 1
+    }
+   },
+   "legs": {
+    "drop": {
+     "base": 0.03,
+     "amp": 0.02,
+     "rate": 1
+    },
+    "shift": {
+     "base": 0.03,
+     "amp": 0.04,
+     "rate": 0.5
+    },
+    "hip_l": {
+     "base": 12,
+     "amp": 12,
+     "rate": 1
+    },
+    "knee_l": {
+     "base": -16,
+     "amp": 16,
+     "rate": 1
+    }
+   },
+   "body": {
+    "lean": {
+     "base": -3,
+     "amp": 10,
+     "rate": 0.5
+    }
+   }
+  },
+  {
+   "name": "return",
+   "time": 0.5,
+   "arm_l": "rest",
+   "arm_r": "rest",
+   "head": "rest",
+   "legs": "rest",
+   "body": "rest"
+  }
+ ]
+}

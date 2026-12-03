@@ -163,6 +163,7 @@ func remove(id: String) -> void:
 	var it: Item = items[id]
 	if it.holder != null:
 		_let_go(it)
+	_tuck(it.wearer, it, true)
 	it.wearer = null
 	it.node.queue_free()
 	items.erase(id)
@@ -316,6 +317,7 @@ func hold_now(mo: Object, hand: String, id: String) -> void:
 	var it: Item = items[id]
 	if it.holder != null:
 		_let_go(it)
+	_tuck(it.wearer, it, true)
 	it.wearer = null
 	_fit(it, mo)
 	_move(it, mo)
@@ -344,6 +346,7 @@ func wear_now(mo: Object, id: String) -> void:
 	it.resting = false
 	it.vel = Vector2.ZERO
 	it.node.z_index = _wear_z(mo, it)
+	_tuck(mo, it)
 	_worn(it)
 	_draw(it)
 
@@ -369,6 +372,9 @@ func _fit(it: Item, mo: Object) -> void:
 ## Just over the part the card says (the chest: in front of the body), under the arms that play on it.
 func _wear_z(mo: Object, it: Item) -> int:
 	var w: Dictionary = it.def.get("wear", {})
+	# "behind": parts that go UNDER it, though still over the body (the hand on a guitar's neck: the neck covers its
+	# palm, as a hand holds a neck from behind): it goes one more step up to make room for them
+	var lift: int = 1 if w.has("behind") else 0
 	# "under": a part it goes just under (a pipe under the hands that hold it: the fingers over it)
 	if w.has("under"):
 		var lo := 1000
@@ -379,7 +385,19 @@ func _wear_z(mo: Object, it: Item) -> int:
 		if lo < 1000:
 			return lo - 1
 	var part: Object = mo.puppet.parts.get(str(w.get("over", "chest")))
-	return (part.z if part != null else 40) + 1
+	return (part.z if part != null else 40) + 1 + lift
+
+
+## The parts a worn thing's card puts behind it ("behind"): just under it; `back`: as they were (it is let go).
+func _tuck(mo: Object, it: Item, back := false) -> void:
+	if mo == null:
+		return
+	for n: Variant in it.def.get("wear", {}).get("behind", []):
+		var pu: Object = mo.puppet.parts.get(str(n))
+		if pu != null and pu.sprite != null:
+			pu.sprite.z_index = pu.z if back else it.node.z_index - 1
+			if pu.over != null:
+				pu.over.z_index = (pu.parent.z + 1 if pu.parent != null else pu.z + 1) if back else it.node.z_index - 1
 
 
 ## A worn thing that stands on the floor by the hero (one of its spots is put on the floor: a double bass).
@@ -417,6 +435,7 @@ func _wear_target(mo: Object, t: Array) -> Vector2:
 ## Worn: on its place of the body, turned with it (or standing on the floor beside the hero).
 func _worn(it: Item) -> void:
 	var mo: Object = it.wearer
+	_tuck(mo, it)                     # (every step: a hand that changes its drawing is laid out again)
 	var w: Dictionary = it.def.get("wear", {})
 	var on: String = str(w.get("on", "belly"))
 	var flip: float = signf(mo.puppet.scale.x) if mo.puppet.scale.x != 0.0 else 1.0
@@ -510,6 +529,7 @@ func rebind(old: Object, mo: Object) -> void:
 		if it.wearer == old:
 			it.wearer = mo
 			it.node.z_index = _wear_z(mo, it)
+			_tuck(mo, it)
 		if it.holder == old:
 			it.holder = mo
 			for hand: String in it.hands:

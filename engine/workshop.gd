@@ -24,6 +24,7 @@ extends "res://stage.gd"
 ## asks through cmd.json.
 
 const MotionScript := preload("res://motion.gd")
+const LocEdit := preload("res://locedit.gd")
 const GROUP_TITLES := {"pose": "Позы", "gesture": "Жесты", "body": "Тело", "move": "Перемещение", "feeling": "Чувства",
 	"dance": "Танцы", "item": "С предметами", "fight": "Драка", "silly": "Дурачества", "music": "Музыка", "two": "Вдвоём"}
 const LOOKS := ["auto", "palm", "back", "edge", "fist", "fist_knuckles", "fist_side", "fist_palm", "point", "thumb", "shake", "pinch", "ok", "peace", "fist_front", "offer", "edge_back", "relaxed", "palm_out", "shake_palm", "shake_alt", "hang", "level"]
@@ -77,8 +78,12 @@ static var pair_x: Array = [0.37, 0.63]   # a pair: where each stands, a share o
                                     # the handle under its feet, or the «Расстояние» slider)
 static var pair_edit := 0           # a pair: whose pose the dots change (0 the left one, 1 the right one)
 static var pair_pose: Array = [{}, {}]   # a pair: the pose of each (pose_now is the edited one's)
-static var tab := 0                 # 0 actions, 1 poses
+static var tab := 0                 # 0 actions, 1 poses, 2 the location
 static var location := ""           # the LOCATION the heroes stand in (a set of the world: cfg.locations), "" = the bare floor
+static var loc_view := {"x": 0.5, "y": 0.55, "zoom": 1.0}   # «Локация» mode: where the camera looks (shares, times the widest)
+static var loc_sel := ""            # «Локация» mode: the chosen piece
+static var loc_edits := {}          # «Локация» mode: location id -> {piece id -> its set.json piece, moved}, until saved
+var _locedit = null                   # the «Локация» mode (engine/locedit.gd)
 static var poses: Array = []        # [{pose, time, ease, hold}]
 static var pose_now: Dictionary = {}
 static var chosen := ""             # the action chosen last
@@ -206,9 +211,16 @@ func _ready() -> void:
 		var part: Dictionary = loc.get("scene", {})
 		for key: String in part:
 			preset[key] = part[key]
+		# (the pieces moved in the «Локация» mode and not saved yet stay where they were put)
+		var ed: Dictionary = loc_edits.get(location, {})
+		if not ed.is_empty():
+			var ps: Array = []
+			for p: Dictionary in part.get("pieces", []):
+				ps.append(ed.get(str(p.get("id", "")), p))
+			preset["pieces"] = ps
 	# the window's base is the stage AND the panel: a narrower window shrinks both, a wider one widens the panel
 	get_tree().root.content_scale_size = Vector2i(int(SIZE.x + PANEL_W), int(SIZE.y))
-	camera_on = false
+	camera_on = tab == 2 and location != ""       # (the «Локация» mode looks through the camera; the others at the floor)
 	super._ready()
 	set_physics_process(true)
 	var where := "%s|%s|%s|%s" % [str(cfg.get("world", "")), hero_id, row, partner_id if row == "pair" else ""]
@@ -593,6 +605,8 @@ func _process(delta: float) -> void:
 		_panel_bg.size = _panel_want
 	if _dots != null:
 		_dots.queue_redraw()
+	if tab == 2 and _locedit != null:
+		_locedit.step(delta)
 	_poll += delta
 	if _poll >= 0.4:
 		_poll = 0.0
@@ -1023,9 +1037,9 @@ func _build_panel() -> void:
 	# the two modes
 	var modes := HBoxContainer.new()
 	modes.add_theme_constant_override("separation", 8)
-	for i in 2:
+	for i in 3:
 		var b := Button.new()
-		b.text = ["Смотреть действия", "Новое действие из поз"][i]
+		b.text = ["Смотреть действия", "Новое действие из поз", "Локация"][i]
 		b.theme_type_variation = "Mode"
 		b.toggle_mode = true
 		b.focus_mode = Control.FOCUS_NONE
@@ -1048,7 +1062,8 @@ func _build_panel() -> void:
 	var pages := Control.new()
 	pages.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(pages)
-	for page: Control in [_actions_page(), _poses_page()]:
+	_locedit = LocEdit.new(self, _location_def(location))
+	for page: Control in [_actions_page(), _poses_page(), _locedit.page()]:
 		page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		pages.add_child(page)
 		_pages.append(page)
@@ -1078,6 +1093,11 @@ func _switch_world(w: Dictionary) -> void:
 	get_tree().reload_current_scene()
 
 
+## The camera's picture: the stage on the left (the panel is beside it, not under the camera).
+func _picture() -> Vector2:
+	return SIZE
+
+
 ## A location of the world by its id ({} when there is none).
 func _location_def(id: String) -> Dictionary:
 	if id == "":
@@ -1089,6 +1109,10 @@ func _location_def(id: String) -> Dictionary:
 
 
 func _show_mode(i: int) -> void:
+	if (i == 2 and location != "") != camera_on:
+		tab = i                                   # (the camera comes on or goes off: the scene is made again)
+		_reload()
+		return
 	tab = i
 	for k in _modes.size():
 		(_modes[k] as Button).set_pressed_no_signal(k == i)
@@ -2752,6 +2776,8 @@ func _draw_dots(canvas: Node2D) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
+		if tab == 2 and _locedit != null and _locedit.key(event.keycode):
+			return
 		if event.keycode == KEY_F and tab == 1 and not (_save_id != null and (_save_id.has_focus() or _save_title.has_focus())):
 			_fix()
 		elif event.keycode == KEY_SPACE:
@@ -2773,6 +2799,11 @@ func _input(event: InputEvent) -> void:
 		if (m0.x < SIZE.x or _stand_drag >= 0) and _stand_mouse(event, m0):
 			get_viewport().set_input_as_handled()
 			return
+	if tab == 2 and _locedit != null:
+		var ml: Vector2 = get_canvas_transform().affine_inverse() * (event as InputEventMouse).position
+		if (ml.x < SIZE.x or _locedit._drag != "") and _locedit.mouse(event, ml):
+			get_viewport().set_input_as_handled()
+		return
 	if tab != 1:
 		return
 	var a := _edited()
@@ -3092,7 +3123,7 @@ func _write_state() -> void:
 		return
 	DirAccess.make_dir_recursive_absolute(dir)
 	var a := _main()
-	var st := {"world": cfg.get("world", ""), "world_title": cfg.get("world_title", ""), "location": location, "hero": hero_id, "row": row, "partner": partner_id if row == "pair" else "", "pair_edit": pair_edit, "tab": ["mechanics", "poses"][tab], "action": chosen, "side": _side, "elbow": _elbow_say,
+	var st := {"world": cfg.get("world", ""), "world_title": cfg.get("world_title", ""), "location": location, "location_piece": loc_sel, "location_unsaved": loc_edits.get(location, {}).keys(), "hero": hero_id, "row": row, "partner": partner_id if row == "pair" else "", "pair_edit": pair_edit, "tab": ["mechanics", "poses", "location"][tab], "action": chosen, "side": _side, "elbow": _elbow_say,
 		"view": a.view if a != null else "front", "pose": pose_now, "poses": poses.size(), "pose_selected": _sel + 1,
 		"cmd_seen": _cmd_seen, "at": Time.get_datetime_string_from_system(false, true)}
 	var f := FileAccess.open(dir.path_join("state.json"), FileAccess.WRITE)
@@ -3221,6 +3252,23 @@ func _scripted() -> void:
 			"rest":
 				pose_now = rest_pose()
 				_apply_pose()
+			"lsel":                        # lsel:<piece>: choose a piece of the location (the camera goes to it)
+				_locedit.choose(bits[1], true)
+			"lmove":                       # lmove:<dx>:<dy>: the chosen piece moved (world px)
+				var pn: Dictionary = _piece_nodes[loc_sel]
+				_locedit._move_to(loc_sel, (pn["rect"] as Rect2).position + Vector2(float(bits[1]), float(bits[2])))
+				_locedit._remember(loc_sel)
+			"lscale":                      # lscale:<f>: the chosen piece bigger / smaller
+				_locedit._scale(float(bits[1]))
+			"lcam":                        # lcam:<x share>[:<zoom>]: the camera there at once
+				loc_view["x"] = float(bits[1])
+				if bits.size() > 2:
+					loc_view["zoom"] = float(bits[2])
+				_locedit._aim(0.0)
+			"lround":                      # lround: «Полный круг»
+				_locedit._round = 12.0
+			"lsave":                       # lsave: «Сохранить локацию»
+				_locedit.save()
 			"loc":                         # loc:<id> (loc: = the bare floor): as the «Локация» buttons do
 				location = bits[1] if bits.size() > 1 else ""
 				_reload()
