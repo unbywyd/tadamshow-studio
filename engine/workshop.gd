@@ -84,6 +84,7 @@ static var loc_view := {"x": 0.5, "y": 0.55, "zoom": 1.0}   # «Локация»
 static var loc_sel := ""            # «Локация» mode: the chosen piece
 static var loc_edits := {}          # «Локация» mode: location id -> {piece id -> its set.json piece, moved}, until saved
 var _locedit = null                   # the «Локация» mode (engine/locedit.gd)
+var _wide := false                    # the location is wider than the stage (a ring): the camera is on in every mode
 static var poses: Array = []        # [{pose, time, ease, hold}]
 static var pose_now: Dictionary = {}
 static var chosen := ""             # the action chosen last
@@ -205,10 +206,22 @@ func _ready() -> void:
 	# in a location (docs/environment-tz.md О2): its base, far layers, pieces, living background and light, as a shot
 	# on it has them; the heroes stand on its floor
 	var loc := _location_def(location)
+	_wide = false
 	if loc.is_empty():
 		location = ""
 	else:
 		var part: Dictionary = loc.get("scene", {})
+		# a WIDE location (a ring, a long street): its world is as wide as its picture. The heroes stand where the
+		# camera of the «Локация» mode looks, as close together as on the bare floor (their x was laid out for 720)
+		if str(part.get("world", "")) == "picture" and part.has("background"):
+			var got := _set_picture(_scene_file(str(part["background"])))
+			if not got.is_empty():
+				var img: Image = got[0]
+				var ww: float = SIZE.y * img.get_width() / img.get_height()
+				if ww > SIZE.x * 1.05:
+					_wide = true
+					for a: Dictionary in acts:
+						a["x"] = float(loc_view["x"]) + (float(a["x"]) - 0.5) * SIZE.x / ww
 		for key: String in part:
 			preset[key] = part[key]
 		# (the pieces moved in the «Локация» mode and not saved yet stay where they were put)
@@ -220,7 +233,8 @@ func _ready() -> void:
 			preset["pieces"] = ps
 	# the window's base is the stage AND the panel: a narrower window shrinks both, a wider one widens the panel
 	get_tree().root.content_scale_size = Vector2i(int(SIZE.x + PANEL_W), int(SIZE.y))
-	camera_on = tab == 2 and location != ""       # (the «Локация» mode looks through the camera; the others at the floor)
+	# (the «Локация» mode looks through the camera; so does every mode in a wide location: the heroes kept in view)
+	camera_on = (tab == 2 and location != "") or _wide
 	super._ready()
 	set_physics_process(true)
 	var where := "%s|%s|%s|%s" % [str(cfg.get("world", "")), hero_id, row, partner_id if row == "pair" else ""]
@@ -604,7 +618,10 @@ func _process(delta: float) -> void:
 	if _panel_bg != null and _panel_bg.size != _panel_want:
 		_panel_bg.size = _panel_want
 	if _dots != null:
+		_dots.transform = camera.transform() if camera != null and camera.on else Transform2D.IDENTITY
 		_dots.queue_redraw()
+	if _wide and tab != 2:
+		_cam_line = {"camera": "wide"}             # (the heroes in view)
 	if tab == 2 and _locedit != null:
 		_locedit.step(delta)
 	_poll += delta
@@ -1029,17 +1046,42 @@ func _build_panel() -> void:
 		var lopts: Array = [["Пустая сцена", ""]]
 		for l: Dictionary in locs:
 			lopts.append([str(l.get("title", l["id"])), str(l["id"])])
-		col.add_child(_line("Локация", _seg(lopts, location, func(v: String) -> void:
-			location = v
-			_log("location", "локация «%s»" % (str(_location_def(v).get("title", v)) if v != "" else "пустая сцена"))
-			_reload())))
+		# the locations as cards: a small picture of each and its name, in one row that scrolls sideways
+		var lscroll := ScrollContainer.new()
+		lscroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		lscroll.custom_minimum_size = Vector2(0, 132)
+		lscroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var lrow := HBoxContainer.new()
+		lrow.add_theme_constant_override("separation", 8)
+		lscroll.add_child(lrow)
+		for o: Array in lopts:
+			var lv: String = o[1]
+			var lb: Button = _toggle(str(o[0]).replace(" (кольцо Vexelkit)", "").replace(" (проба Vexelkit)", ""), lv == location, func(_on: bool) -> void:
+				location = lv
+				_log("location", "локация «%s»" % (str(_location_def(lv).get("title", lv)) if lv != "" else "пустая сцена"))
+				_reload())
+			lb.custom_minimum_size = Vector2(168, 118)
+			lb.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			lb.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+			lb.expand_icon = true
+			lb.clip_text = true
+			lb.add_theme_font_size_override("font_size", 14)
+			lb.tooltip_text = str(o[0])
+			lb.icon = _location_thumb(lv)
+			lrow.add_child(lb)
+		col.add_child(_line("Локация", lscroll))
+		if location != "":
+			lscroll.ready.connect(func() -> void:
+				for b: Button in lrow.get_children():
+					if b.button_pressed:
+						lscroll.ensure_control_visible(b))
 
 	# the two modes
 	var modes := HBoxContainer.new()
 	modes.add_theme_constant_override("separation", 8)
 	for i in 3:
 		var b := Button.new()
-		b.text = ["Смотреть действия", "Новое действие из поз", "Локация"][i]
+		b.text = ["Действия", "Из поз", "Локация"][i]
 		b.theme_type_variation = "Mode"
 		b.toggle_mode = true
 		b.focus_mode = Control.FOCUS_NONE
@@ -1098,6 +1140,28 @@ func _picture() -> Vector2:
 	return SIZE
 
 
+## A small picture of a location for its card (the middle of a wide one), cached; none for the bare floor.
+static var _thumbs: Dictionary = {}
+func _location_thumb(id: String) -> Texture2D:
+	if id == "":
+		return null
+	if _thumbs.has(id):
+		return _thumbs[id]
+	var bg: String = str(_location_def(id).get("scene", {}).get("background", ""))
+	var got := _set_picture(_scene_file(bg)) if bg != "" else []
+	if got.is_empty():
+		return null
+	var img: Image = (got[0] as Image).duplicate()
+	var w: int = img.get_width()
+	var h: int = img.get_height()
+	var cw: int = mini(w, int(h * 1.6))                  # (a ring: its middle, the card's shape)
+	img = img.get_region(Rect2i((w - cw) / 2, 0, cw, h))
+	img.resize(160, int(160.0 * h / cw), Image.INTERPOLATE_LANCZOS)
+	var t := ImageTexture.create_from_image(img)
+	_thumbs[id] = t
+	return t
+
+
 ## A location of the world by its id ({} when there is none).
 func _location_def(id: String) -> Dictionary:
 	if id == "":
@@ -1109,7 +1173,7 @@ func _location_def(id: String) -> Dictionary:
 
 
 func _show_mode(i: int) -> void:
-	if (i == 2 and location != "") != camera_on:
+	if ((i == 2 and location != "") or _wide) != camera_on:
 		tab = i                                   # (the camera comes on or goes off: the scene is made again)
 		_reload()
 		return
@@ -1121,6 +1185,9 @@ func _show_mode(i: int) -> void:
 	if i == 1:
 		_say("Тяните точки на герое. Поза нравится — «Запомнить позу» или клавиша F.")
 		_apply_pose()
+	elif i == 2:
+		_say("Полоса — вся локация: ведите по ней. Предмет на сцене тяните мышью, колесо — размер, Q / E — глубина.")
+		_rest(false)
 	else:
 		_say("Нажмите действие: герой сыграет его из покоя.")
 		_rest(false)
@@ -2813,6 +2880,8 @@ func _input(event: InputEvent) -> void:
 	if (m.x >= SIZE.x or m.y >= SIZE.y - 160.0) and _drag == "":
 		_hover = ""
 		return
+	if camera != null and camera.on:
+		m = camera.transform().affine_inverse() * m      # (a wide location: the dots are in the world, the camera moved)
 	if _dots_mouse(event, a, m):
 		get_viewport().set_input_as_handled()
 
