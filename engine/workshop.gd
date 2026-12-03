@@ -85,6 +85,7 @@ static var loc_sel := ""            # «Локация» mode: the chosen piece
 static var loc_edits := {}          # «Локация» mode: location id -> {piece id -> its set.json piece, moved}, until saved
 var _locedit = null                   # the «Локация» mode (engine/locedit.gd)
 var _wide := false                    # the location is wider than the stage (a ring): the camera is on in every mode
+var _loc_box: Control = null           # the locations' chooser, when it is open
 static var poses: Array = []        # [{pose, time, ease, hold}]
 static var pose_now: Dictionary = {}
 static var chosen := ""             # the action chosen last
@@ -1046,35 +1047,16 @@ func _build_panel() -> void:
 		var lopts: Array = [["Пустая сцена", ""]]
 		for l: Dictionary in locs:
 			lopts.append([str(l.get("title", l["id"])), str(l["id"])])
-		# the locations as cards: a small picture of each and its name, in one row that scrolls sideways
-		var lscroll := ScrollContainer.new()
-		lscroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-		lscroll.custom_minimum_size = Vector2(0, 132)
-		lscroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var lrow := HBoxContainer.new()
-		lrow.add_theme_constant_override("separation", 8)
-		lscroll.add_child(lrow)
-		for o: Array in lopts:
-			var lv: String = o[1]
-			var lb: Button = _toggle(str(o[0]).replace(" (кольцо Vexelkit)", "").replace(" (проба Vexelkit)", ""), lv == location, func(_on: bool) -> void:
-				location = lv
-				_log("location", "локация «%s»" % (str(_location_def(lv).get("title", lv)) if lv != "" else "пустая сцена"))
-				_reload())
-			lb.custom_minimum_size = Vector2(168, 118)
-			lb.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			lb.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-			lb.expand_icon = true
-			lb.clip_text = true
-			lb.add_theme_font_size_override("font_size", 14)
-			lb.tooltip_text = str(o[0])
-			lb.icon = _location_thumb(lv)
-			lrow.add_child(lb)
-		col.add_child(_line("Локация", lscroll))
-		if location != "":
-			lscroll.ready.connect(func() -> void:
-				for b: Button in lrow.get_children():
-					if b.button_pressed:
-						lscroll.ensure_control_visible(b))
+		# the location: one button (its small picture and its name); it opens the chooser — a search and the cards
+		var cur_title: String = str(_location_def(location).get("title", "")) if location != "" else "Пустая сцена"
+		var pick: Button = _btn(cur_title + "   ▾", _open_locations)
+		pick.icon = _location_thumb(location)
+		pick.expand_icon = true
+		pick.add_theme_constant_override("icon_max_width", 96)
+		pick.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		pick.custom_minimum_size = Vector2(0, 64)
+		pick.tooltip_text = "Выбрать локацию: поиск по названию и картинки"
+		col.add_child(_line("Локация", pick))
 
 	# the two modes
 	var modes := HBoxContainer.new()
@@ -1138,6 +1120,75 @@ func _switch_world(w: Dictionary) -> void:
 ## The camera's picture: the stage on the left (the panel is beside it, not under the camera).
 func _picture() -> Vector2:
 	return SIZE
+
+
+## The locations' chooser, over the panel: a search by name and the cards (a small picture, the name), three in a row,
+## scrolling: fit for a hundred. A card chooses (the scene is made again); Esc or ✕ closes it.
+func _open_locations() -> void:
+	var lay: Node = _panel_bg.get_parent()
+	var box := PanelContainer.new()
+	box.position = _panel_bg.position
+	box.size = _panel_bg.size
+	box.theme = _panel_bg.theme
+	box.add_theme_stylebox_override("panel", _box(C_PAPER, 0, 28, 24))
+	lay.add_child(box)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 12)
+	box.add_child(col)
+	var top := HBoxContainer.new()
+	var t := _title("Локация", 28)
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(t)
+	top.add_child(_btn("✕", func() -> void: box.queue_free()))
+	col.add_child(top)
+	var find := LineEdit.new()
+	find.placeholder_text = "Найти: амбар, лес, кабинет…"
+	find.clear_button_enabled = true
+	col.add_child(find)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(scroll)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(grid)
+	var opts: Array = [["Пустая сцена", ""]]
+	for l: Dictionary in cfg.get("locations", []):
+		opts.append([str(l.get("title", l["id"])), str(l["id"])])
+	var cards: Array = []
+	for o: Array in opts:
+		var lv: String = o[1]
+		var b: Button = _toggle(str(o[0]), lv == location, func(_on: bool) -> void:
+			box.queue_free()
+			location = lv
+			_log("location", "локация «%s»" % (str(_location_def(lv).get("title", lv)) if lv != "" else "пустая сцена"))
+			_reload())
+		b.custom_minimum_size = Vector2(0, 150)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.icon = _location_thumb(lv)
+		b.expand_icon = true
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		b.clip_text = true
+		b.add_theme_font_size_override("font_size", 15)
+		b.tooltip_text = str(o[0])
+		grid.add_child(b)
+		cards.append([b, str(o[0]).to_lower() + " " + lv])
+	find.text_changed.connect(func(q: String) -> void:
+		var w := q.strip_edges().to_lower()
+		for c: Array in cards:
+			(c[0] as Button).visible = w == "" or str(c[1]).contains(w))
+	box.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventKey and e.pressed and (e as InputEventKey).keycode == KEY_ESCAPE:
+			box.queue_free())
+	find.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventKey and e.pressed and (e as InputEventKey).keycode == KEY_ESCAPE:
+			box.queue_free())
+	find.grab_focus.call_deferred()
+	_loc_box = box
 
 
 ## A small picture of a location for its card (the middle of a wide one), cached; none for the bare floor.
@@ -3338,6 +3389,12 @@ func _scripted() -> void:
 				_locedit._round = 12.0
 			"lsave":                       # lsave: «Сохранить локацию»
 				_locedit.save()
+			"lpick":                       # lpick[:<words>]: open the locations' chooser (and type in its search)
+				_open_locations()
+				if bits.size() > 1:
+					var fe: LineEdit = (_loc_box.get_child(0).get_child(1) as LineEdit)
+					fe.text = bits[1]
+					fe.text_changed.emit(bits[1])
 			"loc":                         # loc:<id> (loc: = the bare floor): as the «Локация» buttons do
 				location = bits[1] if bits.size() > 1 else ""
 				_reload()
