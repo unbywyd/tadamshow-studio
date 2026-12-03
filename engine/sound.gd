@@ -37,7 +37,7 @@ static var page := false
 ## noise is not made, or made quieter. A shot plays the same every time, so the keys are the same every time.
 ## `listen`: an Array while the player goes through a shot unseen to list its noises ({key, name, t, db, off}):
 ## then nothing is made, every noise is written down (the ones taken away too: they can be brought back).
-static var listen: Variant = null
+var listen: Variant = null
 var _hand: Dictionary = {}      # key -> {"off": true} | {"db": -10}
 var _count: Dictionary = {}     # kind -> noises of it so far in this shot
 var music: AudioStreamPlayer

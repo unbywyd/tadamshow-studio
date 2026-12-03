@@ -211,11 +211,7 @@ func _shot(i: int) -> void:
 		_finish()
 		return
 	var s: Dictionary = shots[k]
-	StageScript.boot_args = PackedStringArray(["--scene=%s" % s["scene"], "--seconds=%s" % s["seconds"]])
-	if str(plan.get("actions", "")) != "":             # the world's own actions (its actions/ folder)
-		StageScript.boot_args.append("--actions=%s" % plan["actions"])
-	for a in plan.get("stage_args", []):               # (the site's: no command line in a browser, e.g. --board-preview)
-		StageScript.boot_args.append(str(a))
+	_boot_args(s)
 	stage = StageScene.instantiate()
 	add_child(stage)
 	move_child(stage, 0)                 # (under the overlay)
@@ -229,6 +225,15 @@ func _shot(i: int) -> void:
 		if im != null:
 			card.texture = ImageTexture.create_from_image(im)
 	print("PLAYER shot %s" % s.get("id", k))
+
+
+## What the stage of a shot is started with.
+func _boot_args(s: Dictionary) -> void:
+	StageScript.boot_args = PackedStringArray(["--scene=%s" % s["scene"], "--seconds=%s" % s["seconds"]])
+	if str(plan.get("actions", "")) != "":             # the world's own actions (its actions/ folder)
+		StageScript.boot_args.append("--actions=%s" % plan["actions"])
+	for a in plan.get("stage_args", []):               # (the site's: no command line in a browser, e.g. --board-preview)
+		StageScript.boot_args.append(str(a))
 
 
 func _finish() -> void:
@@ -388,6 +393,8 @@ func _play_tick() -> void:
 	_ticks += 1
 	if web:
 		_web_commands()
+		if (paused or _at_end) and _cmds.is_empty() and _fetching == 0:
+			_listen_work()
 		if not paused:
 			_acc += speed
 			while _acc >= 1.0 and not paused:
@@ -990,6 +997,8 @@ func _web_commands() -> void:
 		_cmds.append_array(got)
 	while not _cmds.is_empty() and _fetching == 0:
 		var c: Dictionary = _cmds[0]
+		if not (c.get("write", []) as Array).is_empty() or (c.get("shots", null) is Array and not (c["shots"] as Array).is_empty()):
+			_listen_drop()
 		for w: Variant in c.get("write", []):
 			var path := str(w["path"])
 			DirAccess.make_dir_recursive_absolute(path.get_base_dir())
@@ -1034,34 +1043,99 @@ func _web_commands() -> void:
 		_cmd_done = int(c.get("n", _cmd_done))
 
 
-## THE NOISES OF SHOTS, listed for the studio: every shot asked is built and played through unseen and unheard, every
-## noise written down (sound.gd "listen"); then the player stands where it stood. The list goes to the page:
-## window.tadamNoises = {"<shot index>": [{key, name, t, db, off}]}, and window.tadamNoisesN counts the answers.
+## THE NOISES OF SHOTS, listed for the studio: every shot asked is built on a stage of its own, out of sight (a
+## node, never drawn: its layers hidden, no recorded faces), and played through unheard, every noise written down (sound.gd
+## "listen"). Bit by bit (LISTEN_MS a frame) and only while the player stands still with nothing else to do: the page
+## stays alive and the stage it shows is never touched. Each shot is told to the page as soon as it is through:
+## window.tadamNoises["<shot index>"] = [{key, name, t, db, off}] (null: not heard, the shots changed: ask again);
+## window.tadamNoisesN counts the answers.
+const LISTEN_MS := 10
 var _noises_told := 0
+var _lq: Array = []          # shots still to listen to
+var _li := -1                # the one on the listening stage
+var _lst: Node = null
+var _lhold: Node = null     # (a plain node: the listening stage is not drawn, its layers are hidden)
+
+
 func _listen(which: Array) -> void:
-	if stage == null:
-		return
-	var back := k
-	var at := int(stage.step_no)
-	var quiet := AudioServer.is_bus_mute(0)
-	AudioServer.set_bus_mute(0, true)
-	var out := {}
 	for v: Variant in which:
 		var i := int(v)
-		if i < 0 or i >= shots.size():
+		if i >= 0 and i < shots.size() and i != _li and not _lq.has(i):
+			_lq.append(i)
+
+
+func _listen_work() -> void:
+	var t0 := Time.get_ticks_usec()
+	while Time.get_ticks_usec() - t0 < LISTEN_MS * 1000:
+		if _lst == null:
+			if _lq.is_empty():
+				return
+			_li = int(_lq.pop_front())
+			_lst = _listen_stage(_li)
+			_listen_hush()
+			return                   # (a stage built is this frame's share)
+		if int(_lst.step_no) < _steps_of(_li):
+			_lst._physics_process(STEP)
 			continue
-		SoundScript.listen = []
-		k = -1
-		_shot(i)
-		var n := _steps_of(i)
-		while int(stage.step_no) < n:
-			stage._physics_process(STEP)
-		out[str(i)] = SoundScript.listen
-		SoundScript.listen = null
-	k = -1
-	_seek(clampi(back, 0, shots.size() - 1), at)
-	AudioServer.set_bus_mute(0, quiet)
-	_sync_sound()
+		var got: Variant = _lst.sound.listen if _lst.sound != null else []
+		_listen_free()
+		_listen_tell({str(_li): got})
+		_li = -1
+	_listen_hush()
+
+
+func _listen_stage(i: int) -> Node:
+	if _lhold == null:
+		_lhold = Node.new()
+		add_child(_lhold)
+	_boot_args(shots[i])
+	StageScript.boot_args.append("--no-clips")
+	var st := StageScene.instantiate()
+	st.set_physics_process(false)
+	st.visible = false
+	_lhold.add_child(st)
+	st.set_physics_process(false)
+	st.set_process(false)
+	if st.sound != null:
+		st.sound.listen = []
+	return st
+
+
+## (the listening stage's music and the place's sound never go on: the page plays the scene's sound)
+func _listen_hush() -> void:
+	if _lst == null:
+		return
+	_lst.visible = false
+	for l: Node in _lst.find_children("*", "CanvasLayer", true, false):
+		(l as CanvasLayer).visible = false
+	if _lst.sound == null:
+		return
+	for p: Variant in [_lst.sound.music, _lst.sound.ambience]:
+		if p != null and is_instance_valid(p) and (p as AudioStreamPlayer).playing:
+			(p as AudioStreamPlayer).stop()
+
+
+func _listen_free() -> void:
+	if _lst != null:
+		_lhold.remove_child(_lst)
+		_lst.queue_free()
+		_lst = null
+
+
+func _listen_drop() -> void:
+	var out := {}
+	if _li >= 0:
+		out[str(_li)] = null
+	for v: Variant in _lq:
+		out[str(int(v))] = null
+	_listen_free()
+	_li = -1
+	_lq.clear()
+	if not out.is_empty():
+		_listen_tell(out)
+
+
+func _listen_tell(out: Dictionary) -> void:
 	_noises_told += 1
 	JavaScriptBridge.eval("window.tadamNoises = Object.assign(window.tadamNoises || {}, %s); window.tadamNoisesN = %d" % [JSON.stringify(out), _noises_told], true)
 

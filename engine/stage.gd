@@ -278,6 +278,7 @@ var _cam_line: Dictionary = {"camera": "wide"}
 var focus: Focus                      # depth of field: what is sharp, what is soft (engine/focus.gd)
 var parallax := false                 # "parallax": true: nearer layers slide faster when the camera moves
 var board_preview := false            # --board-preview: the site's face-in-a-board look, a placeholder face
+var no_clips := false                 # --no-clips: no recorded face or mouth (a shot gone through unseen, for its noises)
 
 
 ## A file the scene names (background, pieces, backdrops, props, item cards): an absolute path (also res:// and
@@ -306,6 +307,8 @@ func _ready() -> void:
 			Fx.font_path = a.trim_prefix("--font=")
 		elif a == "--board-preview":
 			board_preview = true
+		elif a == "--no-clips":
+			no_clips = true
 		elif a.begins_with("--live="):
 			_live_port = int(a.trim_prefix("--live="))
 		elif a.begins_with("--live-host="):
@@ -491,7 +494,9 @@ func _make_actor(def: Dictionary, layer: CanvasLayer, clip_arg: String) -> Actor
 	for sp: Variant in def.get("speech", []):
 		if sp is Array and (sp as Array).size() >= 2:
 			a.speech.append([float(sp[0]), float(sp[1])])
-	a.mouth_clip = def.get("mouth", "")
+	if no_clips:
+		a.clip = ""
+	a.mouth_clip = def.get("mouth", "") if not no_clips else ""
 	if not a.mouth_clip.is_empty() and not a.mouth_clip.is_absolute_path() and not a.mouth_clip.begins_with("res://"):
 		a.mouth_clip = scene_dir.path_join(a.mouth_clip)
 	var props: Dictionary = def.get("props", {})
