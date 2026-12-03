@@ -39,6 +39,10 @@ const CLOSEST := 2.6                 # the closest the camera goes, times the wi
                                      # picture: past this its strokes show)
 var back_scale := 1.0               # (stage.gd: the background's depth scale when the scene has parallax)
 var closest := CLOSEST              # (a scene with focus: the background is soft anyway, closer is fine)
+## A RING (stage.gd "wrap": a location whose walls go all the way round, its left edge meeting its right): the window
+## never stops at the sides, it goes the short way round to where it is sent (over the seam too), and its middle is
+## kept within [0, world.x) (the stage draws the ring again on both sides; docs/environment-tz.md).
+var wrap := false
 const FOLLOW := 0.18                 # seconds the camera lags behind a hero that moves (after its move is over)
 
 
@@ -64,6 +68,11 @@ func shake(power: float, time: float) -> void:
 func step(dt: float, goal: Array) -> void:
 	var g := _clamp(goal[0], goal[1])
 	var want_c: Vector2 = g[0]
+	if wrap and started:
+		# (the short way round: the goal as near as it is to where the camera starts from)
+		var moving: bool = _dur > 0.0 and _t + dt < _dur and not _from.is_empty()
+		var ref: float = (_from["center"] as Vector2).x if moving else center.x
+		want_c.x = ref + wrapf(want_c.x - ref, -world.x * 0.5, world.x * 0.5)
 	var want_z: float = g[1]
 	var want_r: float = goal[2]
 	if not started:
@@ -92,6 +101,13 @@ func step(dt: float, goal: Array) -> void:
 	var c := _clamp(center, zoom)
 	center = c[0]
 	zoom = c[1]
+	if wrap:
+		# (round the ring: the middle back within [0, world.x), and where it came from with it)
+		var turns: float = floorf(center.x / world.x)
+		if turns != 0.0:
+			center.x -= turns * world.x
+			if not _from.is_empty():
+				_from["center"] = (_from["center"] as Vector2) - Vector2(turns * world.x, 0.0)
 	if _shake > 0.0:
 		_shake_t += dt
 		if _shake_t >= _shake_time:
@@ -113,7 +129,7 @@ func transform() -> Transform2D:
 		# a little closer while it shakes, and kept in by the jolt's reach: the edge of the world never shows
 		z = zoom * (1.0 + 3.0 * sh)
 		var half: Vector2 = screen / z * 0.5 + Vector2.ONE * 1.5 * sh * screen.y / z
-		c = Vector2(clampf(c.x, half.x, world.x - half.x), clampf(c.y, half.y, world.y - half.y))
+		c = Vector2(c.x if wrap else clampf(c.x, half.x, world.x - half.x), clampf(c.y, half.y, world.y - half.y))
 	var basis := Transform2D(roll, Vector2(z, z), 0.0, Vector2.ZERO)
 	return Transform2D(roll, Vector2(z, z), 0.0, screen * 0.5 + jolt - basis * c)
 
@@ -157,4 +173,4 @@ func _clamp(c: Vector2, z: float) -> Array:
 	# point mid + back_scale (c - mid), so the camera may go 1 / back_scale times further before its edge shows
 	var mid: Vector2 = world * 0.5
 	var room: Vector2 = (mid - half).max(Vector2.ZERO) / clampf(back_scale, 0.1, 1.0)
-	return [Vector2(clampf(c.x, mid.x - room.x, mid.x + room.x), clampf(c.y, mid.y - room.y, mid.y + room.y)), z]
+	return [Vector2(c.x if wrap else clampf(c.x, mid.x - room.x, mid.x + room.x), clampf(c.y, mid.y - room.y, mid.y + room.y)), z]

@@ -12,6 +12,10 @@ extends Node2D
 ##   "tint": [0.8, 0.88, 1.0]          colour of the light on the actors (optional)
 ##   "world": "picture"                the world is the whole background picture (a wide one gives room to walk and
 ##                                     for a 16:9 picture); without it the world is 720 x 1280, the picture cropped to it
+##   "wrap": true                      with "world": "picture": a RING — the picture is every wall of the place round,
+##                                     its left edge meeting its right; the camera goes round it with no end (over the
+##                                     seam the short way), heroes and pieces are drawn where they are nearest it, and
+##                                     the sideways parallax is off (turning on the spot shows none; docs/environment-tz.md)
 ##   "format": "9:16" | "1:1" | "16:9" the shape of the film; the camera fits the world into it
 ##   "camera": { "camera": "wide" }    how the scene starts; then camera lines in the script (engine/camera.gd)
 ##   "ground": { "far": 0.66, "far_scale": 0.65, "tilt": 0.7 }   the DEPTH of the scene (engine/space.gd): a hero
@@ -277,6 +281,7 @@ var camera_on := true                 # (the viewer shows the world as it is)
 var _cam_line: Dictionary = {"camera": "wide"}
 var focus: Focus                      # depth of field: what is sharp, what is soft (engine/focus.gd)
 var parallax := false                 # "parallax": true: nearer layers slide faster when the camera moves
+var wrap := false                     # "wrap": true: the world is a ring (see the header)
 var board_preview := false            # --board-preview: the site's face-in-a-board look, a placeholder face
 var no_clips := false                 # --no-clips: no recorded face or mouth (a shot gone through unseen, for its noises)
 
@@ -344,10 +349,12 @@ func _ready() -> void:
 			bg_tex = got[1]
 	if bg_image != null and spec.get("world", "") == "picture":
 		world = Vector2(roundf(SIZE.y * bg_image.get_width() / bg_image.get_height()), SIZE.y)
+		wrap = bool(spec.get("wrap", false))
 	space = Space.new()
 	space.setup(spec, world, floor_y)
 	camera = Cam.new()
 	camera.world = world
+	camera.wrap = wrap
 	camera.on = camera_on
 	camera.screen = _picture() if camera_on else world
 	camera.closest = float(spec.get("closest", 6.0 if spec.has("focus") else Cam.CLOSEST))
@@ -373,6 +380,11 @@ func _ready() -> void:
 		var k: float = maxf(world.x / bg_image.get_width(), world.y / bg_image.get_height())
 		bg.scale = Vector2.ONE * k
 		_back.add_child(bg)
+		if wrap:                                  # (the ring once more on each side: the window never sees its end)
+			for side: float in [-1.0, 1.0]:
+				var again := bg.duplicate() as Sprite2D
+				again.position = bg.position + Vector2(side * world.x, 0.0)
+				_back.add_child(again)
 	# FAR LAYERS behind the background (a city through a window cut in it): each at its own depth scale, so they
 	# slide by parallax and blur with the focus like everything else.
 	#   "backdrops": [{ "image": "city.png", "scale": 0.2, "rect": [x, y, w, h] (shares of the world) }]
@@ -1984,7 +1996,7 @@ func _add_piece(pd: Dictionary) -> void:
 	var z: float = -INF if pd.get("front", false) else space.ground_of(Vector2(rect.get_center().x, base)).y
 	# "bias": the order among things at the SAME depth (less = in front): a lamp on a desk shares the desk's depth
 	# and is drawn over it, so a hero is either in front of the desk and all on it, or behind them all
-	pieces.append({"id": pd.get("id", ""), "layer": layer, "z": z, "bias": float(pd.get("bias", 0.25))})
+	pieces.append({"id": pd.get("id", ""), "layer": layer, "z": z, "bias": float(pd.get("bias", 0.25)), "x": rect.get_center().x})
 	_piece_nodes[pd.get("id", "")] = {"holder": holder, "sprite": s, "rect": rect, "image": image, "layer": layer, "pc": pieces[-1]}
 	# "frames": the piece's drawing is several, shown in turn (a flame, a flag: engine/frames.gd)
 	var reel: Variant = Frames.reel(s, _scene_file(pd["image"]), image, pd.get("frames"))
@@ -2005,7 +2017,8 @@ func _place_layers() -> void:
 		dof.append([bd["layer"], float(bd["scale"])])
 	for a: Actor in actors.values():
 		var sa: float = space.scale_at(a.z)
-		a.layer.transform = cam * _slide(sa) * space.transform_at(a.z)
+		var at_t: Transform2D = space.transform_at(a.z)
+		a.layer.transform = cam * _slide(sa) * _round_to((at_t * Vector2(a.phys.pos.x, floor_y)).x) * at_t
 		dof.append([a.layer, sa])
 		order.append([a.z, a.bias, a.layer])
 		# the sides of the picture, in this hero's frame: deeper in, the picture spans more of the frame
@@ -2019,14 +2032,14 @@ func _place_layers() -> void:
 		if it == null:
 			continue
 		var l: CanvasLayer = _item_layers[id]
-		l.transform = cam * _slide(space.scale_at(it.z)) * space.transform_at(it.z)
+		l.transform = cam * _slide(space.scale_at(it.z)) * _round_to(it.pos.x) * space.transform_at(it.z)
 		dof.append([l, space.scale_at(it.z)])
 		order.append([it.z, 0.5, l])
 		if _haze.a > 0.0 and space.has_depth():
 			it.node.modulate = Color.WHITE.lerp(_haze, _haze.a * it.z / space.depth)
 	for pc: Dictionary in pieces:
 		var sp: float = _piece_scale(pc)
-		(pc["layer"] as CanvasLayer).transform = cam * _slide(sp)
+		(pc["layer"] as CanvasLayer).transform = cam * _slide(sp) * (_round_to(float(pc["x"])) if pc.has("x") else Transform2D.IDENTITY)
 		order.append([pc["z"], float(pc.get("bias", 0.25)), pc["layer"]])
 		dof.append([pc["layer"], sp])
 	order.sort_custom(func(x: Array, y: Array) -> bool:
@@ -2044,7 +2057,18 @@ func _place_layers() -> void:
 func _slide(s: float) -> Transform2D:
 	if not parallax:
 		return Transform2D.IDENTITY
-	return Transform2D(0.0, -(s - 1.0) * (camera.center - world * 0.5))
+	var d: Vector2 = camera.center - world * 0.5
+	if wrap:
+		d.x = 0.0                                 # (round a ring the camera turns: no sideways parallax)
+	return Transform2D(0.0, -(s - 1.0) * d)
+
+
+## In a ring: the shift that puts a thing standing at world x where it is nearest the camera (one ring width either
+## way); elsewhere nothing.
+func _round_to(x: float) -> Transform2D:
+	if not wrap:
+		return Transform2D.IDENTITY
+	return Transform2D(0.0, Vector2(roundf((camera.center.x - x) / world.x) * world.x, 0.0))
 
 
 func _add_backdrop(bd: Dictionary, i: int) -> void:
@@ -2064,6 +2088,11 @@ func _add_backdrop(bd: Dictionary, i: int) -> void:
 	spr.position = rect.position
 	spr.scale = rect.size / Vector2(img.get_size())
 	layer.add_child(spr)
+	if wrap:
+		for side: float in [-1.0, 1.0]:
+			var again := spr.duplicate() as Sprite2D
+			again.position = spr.position + Vector2(side * world.x, 0.0)
+			layer.add_child(again)
 	_backdrops.append({"layer": layer, "scale": float(bd.get("scale", 0.2))})
 
 

@@ -24,7 +24,7 @@ NEAR = 2.0                      # "near": true -> this many times the size at th
 STAGE_OPTIONS = {"faces", "hands", "walk", "parallax", "vignette", "grade", "closest", "pins", "gloves", "clip_loop",
                  "sfx", "turn_style", "format"}
 # what a set.json may pass on to the scene besides its pictures
-SET_KEYS = {"floor", "ground", "points", "life", "light", "grade", "haze", "vignette", "tint", "world", "parallax"}
+SET_KEYS = {"floor", "ground", "points", "life", "light", "grade", "haze", "vignette", "tint", "world", "wrap", "parallax"}
 # actor keys the script may not set (the kit fills them from the world's own files)
 ACTOR_FIXED = {"puppet", "clip", "mouth", "props", "sound", "prop", "speech"}
 
