@@ -188,6 +188,8 @@ def config(root: Path | str | None, hero: str | None = None, core: bool = False,
     cfg["world_title"] = world_title(root) if root is not None else ""
     cfg["worlds"] = [world_entry(r, core) for r in known_worlds(root)]
     cfg["locations"] = locations(root)
+    # (the window opens with the heroes in the world's first location: its own room, not a bare floor)
+    cfg["location"] = cfg["locations"][0]["id"] if cfg["locations"] else ""
     return cfg
 
 

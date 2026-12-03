@@ -163,6 +163,7 @@ func _ready() -> void:
 		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path)) if path != "" else null
 		cfg = parsed if parsed is Dictionary else {}
 		hero_id = str(cfg.get("hero", ""))
+		location = str(cfg.get("location", ""))
 		if cfg.get("actions_dir", "") != "":
 			world_actions_dir = str(cfg["actions_dir"])
 			_actions.clear()
@@ -1064,7 +1065,8 @@ func _switch_world(w: Dictionary) -> void:
 	world_actions_dir = str(w["actions_dir"])
 	_actions.clear()
 	cfg["locations"] = w.get("locations", [])
-	location = ""
+	var wl: Array = cfg["locations"]
+	location = str((wl[0] as Dictionary).get("id", "")) if not wl.is_empty() else ""
 	var hs: Array = w.get("heroes", [])
 	hero_id = str(hs[0]["id"]) if not hs.is_empty() else ""
 	row = "one"
