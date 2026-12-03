@@ -38,26 +38,32 @@ func page() -> Control:
 		col.add_child(ws._note("Выберите локацию в строке «Локация» выше: здесь будет она вся и её предметы.", 18))
 		return col
 	col.add_child(ws._help("Вся локация: нажмите или ведите по полосе — камера поедет туда. Предмет на сцене тяните мышью, колесо — крупнее или мельче, Q / E — дальше или ближе (за героем или перед ним).", 16))
-	var box := Control.new()
 	var tex: Texture2D = null
 	var bg: String = str(loc.get("scene", {}).get("background", ""))
 	if bg != "":
 		var got: Array = ws._set_picture(ws._scene_file(bg))
 		if not got.is_empty():
 			tex = got[1]
-	var h := STRIP_W * (float(tex.get_height()) / float(tex.get_width())) if tex != null else 80.0
-	box.custom_minimum_size = Vector2(STRIP_W, h)
+	# (the strip fills the panel's width, its height by the picture's shape; the window's marks on it, cut at its edges)
+	var ratio: float = float(tex.get_width()) / float(tex.get_height()) if tex != null else 6.0
+	var box := Control.new()
 	box.clip_contents = true
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.custom_minimum_size = Vector2(0, STRIP_W / ratio)
+	box.resized.connect(func() -> void:
+		var want: float = roundf(box.size.x / ratio)
+		if absf(box.custom_minimum_size.y - want) > 0.5:
+			box.custom_minimum_size = Vector2(0, want))
 	_strip = TextureRect.new()
 	_strip.texture = tex
 	_strip.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_strip.stretch_mode = TextureRect.STRETCH_SCALE
-	_strip.size = Vector2(STRIP_W, h)
 	_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_strip.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	box.add_child(_strip)
 	_marks = Marks.new()
 	_marks.ed = self
-	_marks.size = Vector2(STRIP_W, h)
+	_marks.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_marks.gui_input.connect(_strip_input)
 	box.add_child(_marks)
 	col.add_child(box)
