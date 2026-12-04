@@ -864,6 +864,7 @@ func _next_phase(r: Run) -> void:
 				c.now["exact"] = bool(c.goal.get("exact", false))
 			c.now["front"] = bool(c.goal.get("front", false))
 			c.now["hand_front"] = bool(c.goal.get("hand_front", false))
+			c.now["behind"] = str(c.goal.get("behind", ""))      # "partner": from the shoulder BEHIND the other hero (stage.gd)
 			c.now["leaving"] = leaving
 			var at_spec: Variant = c.goal.get("at", null)
 			var was_front: bool = _elbow[ch] == "down" and not left_already   # leaving a place in front of the body (chin, chest)
@@ -1034,7 +1035,7 @@ func _advance_values(r: Run) -> void:
 						puppet.turn_fist(hd, lk)
 				c.now["look"] = lk
 		for key: String in c.goal:
-			if key in ["look", "contact", "jump", "forward", "walk", "speed", "seat", "grab", "release", "throw", "reach", "catch", "gait", "elbow", "_side", "exact", "free", "front", "hand_front"]:
+			if key in ["look", "contact", "jump", "forward", "walk", "speed", "seat", "grab", "release", "throw", "reach", "catch", "gait", "elbow", "_side", "exact", "free", "front", "hand_front", "behind"]:
 				continue
 			var spec: Variant = c.goal[key]
 			if ch.begins_with("arm") and key == "at":

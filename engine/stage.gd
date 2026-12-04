@@ -195,6 +195,8 @@ class Actor:
 	var instruments: Array = []       # ids of the items it plays on now (an instrument, and its drumsticks)
 	var partner: Actor = null         # the hero it does something with now ("with": a handshake, a hug)
 	var bias := 0.0                   # drawn in front of others at the same depth when less (an arm over a shoulder)
+	var back_layer: CanvasLayer = null   # an arm put BEHIND another hero ("behind": "partner") is drawn here, just under them
+	var tucked: Dictionary = {}          # "arm_r" -> {holder, node, parent, puppet, under}: that arm, moved onto back_layer
 	var layer: CanvasLayer            # everything of this hero is drawn here; its transform is its depth
 	var z := 0.0                      # depth on the ground, frame px (space.gd)
 	var shadow: Node2D
@@ -2028,6 +2030,7 @@ func _place_layers() -> void:
 		a.layer.transform = cam * _slide(sa) * _round_to((at_t * Vector2(a.phys.pos.x, floor_y)).x) * at_t
 		dof.append([a.layer, sa])
 		order.append([a.z, a.bias, a.layer])
+		_arms_behind(a, order, dof, sa)
 		# the sides of the picture, in this hero's frame: deeper in, the picture spans more of the frame
 		a.phys.walls = Vector2(space.frame_x(BodyPhysics.WALL, a.z), space.frame_x(world.x - BodyPhysics.WALL, a.z))
 		if a.out != 0.0 or a.leaving != 0.0 or a.entering:
@@ -2057,6 +2060,71 @@ func _place_layers() -> void:
 		(order[i][2] as CanvasLayer).layer = -90 + i
 	if focus != null and focus.on:
 		focus.step(1.0 / 60.0, _focus_scale(), dof, camera.zoom / camera.widest())
+
+
+## An arm put BEHIND another hero ("behind": "partner" in its arm's pose: a hand round a partner's back, on their
+## far shoulder): from the shoulder down it goes onto a layer of its own, just under that hero, and follows the body
+## every frame (its holder stands where the chest is); the rest of the hero stays where it is drawn.
+func _arms_behind(a: Actor, order: Array, dof: Array, sa: float) -> void:
+	for ch: String in ["arm_l", "arm_r"]:
+		var c: Variant = a.motion.chans.get(ch, null) if a.motion != null else null
+		var whom: Actor = null
+		if c != null and str(c.now.get("behind", "")) == "partner":
+			whom = _behind_whom(a)
+		var t: Dictionary = a.tucked.get(ch, {})
+		if not t.is_empty() and (whom == null or t["puppet"] != a.puppet):
+			_untuck(a, ch)
+			t = {}
+		if whom == null:
+			continue
+		if t.is_empty():
+			var part: Variant = a.puppet.parts.get("upper_arm_" + ch.right(1), null)
+			if part == null or part.parent == null:
+				continue
+			if a.back_layer == null:
+				a.back_layer = CanvasLayer.new()
+				add_child(a.back_layer)
+			var holder := Node2D.new()
+			a.back_layer.add_child(holder)
+			var node: Node2D = part.node
+			node.reparent(holder, false)         # (its own transform is kept: the holder is where its parent is)
+			t = {"holder": holder, "node": node, "parent": part.parent.node, "puppet": a.puppet}
+			a.tucked[ch] = t
+		t["under"] = whom
+	if a.tucked.is_empty():
+		return
+	a.back_layer.transform = a.layer.transform
+	var under: Actor = null
+	for ch: String in a.tucked:
+		var t: Dictionary = a.tucked[ch]
+		var holder: Node2D = t["holder"]
+		holder.transform = (t["parent"] as Node2D).get_global_transform()
+		holder.modulate = a.puppet.modulate
+		holder.visible = a.puppet.is_visible_in_tree()
+		under = t["under"]
+	order.append([under.z, under.bias + 0.001, a.back_layer])   # (same depth, drawn just before that hero: under it)
+	dof.append([a.back_layer, sa])
+
+
+## Whom an arm goes behind: the hero it does something with, else the nearest one.
+func _behind_whom(a: Actor) -> Actor:
+	if a.partner != null and a.partner != a and actors.values().has(a.partner):
+		return a.partner
+	var best: Actor = null
+	for o: Actor in actors.values():
+		if o != a and (best == null or absf(o.phys.pos.x - a.phys.pos.x) < absf(best.phys.pos.x - a.phys.pos.x)):
+			best = o
+	return best
+
+
+## An arm back where it is drawn (its pose no longer says "behind", or the hero turned to another view).
+func _untuck(a: Actor, ch: String) -> void:
+	var t: Dictionary = a.tucked[ch]
+	a.tucked.erase(ch)
+	var node: Node2D = t["node"]
+	if is_instance_valid(node) and is_instance_valid(t["parent"]):
+		node.reparent(t["parent"], false)
+	(t["holder"] as Node).queue_free()
 
 
 ## Parallax: when the camera has moved off the middle of the world by d, a layer at depth scale s is shifted a further
