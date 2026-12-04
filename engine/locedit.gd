@@ -413,6 +413,16 @@ func save() -> void:
 	var out := FileAccess.open(path, FileAccess.WRITE)
 	out.store_string(JSON.stringify(st, " ", false) + "\n")
 	out.close()
+	# the location as the workshop holds it (read once at its start) is the saved one too: a stage made again
+	# (another mode, the place's size) shows the pieces where they were saved, not where they were at the start
+	var sc: Dictionary = loc.get("scene", {})
+	var held: Array = sc.get("pieces", [])
+	for i in held.size():
+		var hid := str((held[i] as Dictionary).get("id", ""))
+		if _edits().has(hid):
+			held[i] = _edits()[hid]
+	if sized:
+		sc["scale"] = ws.loc_scale[loc["id"]]
 	ws._log("location", "локация «%s»: сохранено предметов %d" % [str(loc.get("title", loc["id"])), n])
 	ws._say("Готово: в «%s» записаны места %d предм. (%s)%s. Мастерская и фильмы с этой локацией берут их отсюда; исходная версия (до первого сохранения) — set.json.bak." % [str(loc.get("title", loc["id"])), n, ", ".join(_edits().keys()), (" и размер места ×%.2f" % ws.loc_scale[loc["id"]]) if sized else ""])
 	_edits().clear()
