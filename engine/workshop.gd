@@ -263,6 +263,7 @@ func _ready() -> void:
 	set_physics_process(true)
 	_pair_order()
 	_emit("ready", {"row": row, "location": location, "tab": ["mechanics", "poses", "location"][tab]})
+	_publish_catalog()
 	if not _queued.is_empty():                  # (the rest of a batch whose command made the stage again)
 		# (after the new stage has stood a moment: drawn, its poses taken, before a shot or a measure of it)
 		get_tree().create_timer(0.5).timeout.connect(func() -> void:
@@ -2017,6 +2018,7 @@ func _refresh_playing() -> void:
 	if _playing_box.get_meta("sig", "-") == sig:
 		return
 	_playing_box.set_meta("sig", sig)
+	_dirty_state = true                         # (what plays is part of the state a page shows)
 	for c in _playing_box.get_children():
 		c.queue_free()
 	if ids.is_empty():
@@ -3354,6 +3356,7 @@ func _watch_files() -> void:
 		_stamp = st
 		reload_actions()
 		_fill_tiles()
+		_publish_catalog()
 		if tab == 0 and chosen != "" and actions().has(chosen):
 			_play(chosen)
 			_say("Файл изменился — «%s» играет заново." % _title_of(actions()[chosen], chosen))
@@ -3458,7 +3461,59 @@ func state() -> Dictionary:
 			words = "слева: %s · справа: %s" % [words, _pose_words(p["partner"])]
 		cards.append({"n": i + 1, "words": words, "time": float(p.get("time", 0.5)), "ease": str(p.get("ease", "inout")), "hold": bool(p.get("hold", false))})
 	st["cards"] = cards
+	# the actions mode (docs/master-mode-tz.md М3): the action chosen, what its buttons change, what plays, the knobs
+	var act: Dictionary = actions().get(chosen, {})
+	st["chosen_title"] = _title_of(act, chosen) if not act.is_empty() else ""
+	st["chosen_sided"] = act.get("params", {}).has("side")
+	st["chosen_elbowed"] = not act.is_empty() and _has_arms(act) and not (act.get("group", "") == "move" and _walks(act))
+	st["energy"] = _energy
+	st["tempo"] = _speed
+	st["stack"] = _over_mode
+	var playing: Array = []
+	var m := _main()
+	if m != null:
+		for r in m.motion.runs:
+			if not r.done and not str(r.id).begins_with("_") and r.id != "rest":
+				playing.append({"id": str(r.id), "title": _title_of(actions().get(r.id, {}), str(r.id)) if actions().has(r.id) else str(r.id)})
+	st["playing"] = playing
+	st["log"] = _log_lines.slice(maxi(0, _log_lines.size() - 80)).map(func(e: Dictionary) -> Dictionary:
+		return {"t": e.get("t", ""), "kind": LOG_KINDS.get(e.get("kind", ""), e.get("kind", "")), "text": e.get("text", "")})
+	st["catalog_n"] = _catalog_n
 	return st
+
+
+## THE ACTIONS a page offers (docs/master-mode-tz.md М3): every action of the library and of the world as the tiles of
+## «Действия» list them — its title, group, the world's own or not, for two or not, and why it cannot play here now.
+func _catalog() -> Array:
+	var out: Array = []
+	for id: String in actions():
+		var a: Dictionary = actions()[id]
+		if id.begins_with("_") or id == "rest" or _VERSION.search(id) != null:
+			continue
+		out.append({"id": id, "title": _title_of(a, id), "group": str(a.get("group", "other")),
+			"group_title": GROUP_TITLES.get(str(a.get("group", "other")), str(a.get("group", "other"))),
+			"own": world_action_ids.has(id), "two": a.get("group", "") == "two" or a.has("pair") or a.get("partner_only", false),
+			"why": _why_not(id)})
+	return out
+
+
+var _catalog_n := 0
+## The catalogue given out (once a stage is up, and again when an action file changed): window.tadamActions on a page,
+## <state>/catalog.json for Claude.
+func _publish_catalog() -> void:
+	var c := _catalog()
+	_catalog_n += 1
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.tadamActions = %s" % JSON.stringify(c), true)
+	else:
+		var dir: String = str(cfg.get("state_dir", ""))
+		if dir != "":
+			DirAccess.make_dir_recursive_absolute(dir)
+			var f := FileAccess.open(dir.path_join("catalog.json"), FileAccess.WRITE)
+			if f != null:
+				f.store_string(JSON.stringify(c, " ", false) + "\n")
+				f.close()
+	_dirty_state = true
 
 
 ## An EVENT for whoever drives the window (docs/master-mode-tz.md 4): "pose" (a dot let go), "piece" (a piece of the
@@ -3714,6 +3769,19 @@ func run(line: String) -> void:
 			_sel = -1
 			_fill_poses()
 			_save_poses()
+		"energy":                      # energy:<0.5..1.6>: as «Сила» does (the chosen action plays again)
+			_energy = clampf(float(bits[1]), 0.5, 1.6)
+			_replay()
+		"tempo":                       # tempo:<0.5..1.6>: as «Темп» does
+			_speed = clampf(float(bits[1]), 0.5, 1.6)
+			_replay()
+		"stack":                       # stack:1 / stack:0: as «Следующее — поверх этого» does
+			_over_mode = bits.size() > 1 and bits[1] == "1"
+		"stop":                        # stop:<action>: as its ✕ in «Играет» does (let go)
+			for h: Actor in actors.values():
+				for rr in h.motion.runs:
+					if str(rr.id) == bits[1]:
+						h.motion.release(rr)
 		"pause":                       # pause:1 / pause:0: as «Пауза» does
 			_set_paused(bits.size() > 1 and bits[1] == "1")
 		"step":                        # step: as «Кадр ▸» does
@@ -3738,6 +3806,9 @@ func run(line: String) -> void:
 			_track = ":".join(bits.slice(1))
 		"poses":
 			_play_poses()
+		"runs":                        # runs: each hero's runs, printed (a check)
+			for h: Actor in actors.values():
+				print("RUNS %s %s" % [h.id, ",".join(h.motion.runs.map(func(r) -> String: return "%s%s" % [r.id, "(done)" if r.done else ""]))])
 		"state":
 			_write_state()
 		"sizes":                       # sizes: the panel against the window, printed (a check of the layout)
