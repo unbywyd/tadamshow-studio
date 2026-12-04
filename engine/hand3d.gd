@@ -48,6 +48,9 @@ const POSES := {
 	"palm_out": {"roll": 180, "index": [15, 20, 10], "middle": [15, 20, 10], "ring": [18, 22, 10], "pinky": [20, 22, 10]},
 	"offer": {"roll": 180, "index": [15, 20, 10], "middle": [15, 20, 10], "ring": [18, 22, 10], "pinky": [20, 22, 10]},
 	"edge_back": {"roll": 90},
+	# the hand on an instrument's neck (the owner, 04.12): the fingers curled over the neck and coming at us, so the
+	# hand is seen end on - the knuckles and the fingertips, the wrist behind them (no place where it meets the sleeve)
+	"fret": {"roll": 0, "pitch": 70, "index": [55, 60, 30], "middle": [55, 60, 30], "ring": [60, 60, 30], "pinky": [65, 60, 30], "thumb": [20, 20, 10]},
 }
 
 static var _scenes: Dictionary = {}      # path -> the loaded glTF state (one load per file)
@@ -186,7 +189,9 @@ func _apply(p: Dictionary) -> void:
 		tilt = clampf(-Vector2(0.0, 1.0).angle_to(out), -PI * 0.55, PI * 0.55)
 	if DEBUG:
 		print("H3D %d %s look=%s roll=%.0f rot=%.2f hang=%s across=%s" % [Engine.get_process_frames(), name, look, roll, screen_rot, hanging, across])
-	pivot.basis = Basis(view_axis, tilt) * Basis(Vector3.UP, deg_to_rad(-roll if mirror_roll else roll))
+	# "pitch": the fingers come toward us (deg), about the picture's level axis
+	var pitch := deg_to_rad(float(p.get("pitch", 0)))
+	pivot.basis = Basis(view_axis, tilt) * Basis(cam_right, pitch) * Basis(Vector3.UP, deg_to_rad(-roll if mirror_roll else roll))
 	for f: String in FINGERS:
 		var chain: Array = FINGERS[f]
 		var g: Array = []

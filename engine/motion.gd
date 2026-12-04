@@ -78,7 +78,7 @@ const RELEASE_TIME := 0.45       # seconds back to rest when an action is let go
 const FLOOR_GAP := 0.12          # arm lengths a wrist stays above the floor
 const REACH := 0.995             # share of its length a planted leg may be stretched to (0.95 kept every knee bent: the owner, 28.11 «ногу выпрямить нельзя»)
 const SKIN_OF := {"palm": "palm", "fist": "fist", "fist_knuckles": "fist", "back": "", "edge": "edge", "point": "point", "fist_side": "fist_side",
-	"fist_palm": "fist_palm", "thumb": "thumb", "thumb_back": "thumb_back", "shake": "shake", "pinch": "pinch", "ok": "ok", "peace": "peace", "fist_front": "fist_front", "offer": "offer", "edge_back": "edge_back", "hang": "hang", "level": "level", "relaxed": "relaxed", "palm_out": "palm_out", "shake_palm": "shake_palm", "shake_alt": "shake_alt"}   # (a hand without such a drawing keeps the one it shows; "edge" without one is the back squeezed across)
+	"fist_palm": "fist_palm", "thumb": "thumb", "thumb_back": "thumb_back", "shake": "shake", "pinch": "pinch", "ok": "ok", "peace": "peace", "fist_front": "fist_front", "offer": "offer", "edge_back": "edge_back", "hang": "hang", "level": "level", "relaxed": "relaxed", "palm_out": "palm_out", "shake_palm": "shake_palm", "shake_alt": "shake_alt", "fret": "fret"}   # (a hand without such a drawing keeps the one it shows; "edge" without one is the back squeezed across)
 const EDGE_WIDTH := 0.42         # a hand seen edge on: the flat hand at this share of its width
 
 ## Places of the hero's own body a hand can be sent to. Measured from the drawing every step, so a hand on the

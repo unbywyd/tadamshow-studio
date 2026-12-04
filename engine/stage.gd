@@ -1453,6 +1453,10 @@ func _play_command(a: Actor, line: Dictionary) -> void:
 			mo.release(run)
 		for id: String in a.instruments:
 			items.remove(id)
+		# the hands stayed on it after playing (an instrument is never left hanging in the air - the owner, 04.12):
+		# put away, they go down
+		if not a.instruments.is_empty():
+			mo.play({"id": "put_away", "phases": [{"time": mo.RELEASE_TIME, "arm_l": "rest", "arm_r": "rest"}]})
 		a.instruments.clear()
 		return
 	if a.view != "front" and _view_dir(a, "front") != "":

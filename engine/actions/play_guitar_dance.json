@@ -46,7 +46,7 @@
     },
     "contact": true,
     "elbow": "up",
-    "look": "relaxed"
+    "look": "fret"
    },
    "head": -4
   },
@@ -79,7 +79,7 @@
     },
     "contact": true,
     "elbow": "up",
-    "look": "relaxed"
+    "look": "fret"
    },
    "head": {
     "tilt": {
@@ -127,8 +127,24 @@
   {
    "name": "return",
    "time": 0.5,
-   "arm_l": "rest",
-   "arm_r": "rest",
+   "arm_l": {
+    "at": {
+     "to": "$item",
+     "on": "strum"
+    },
+    "contact": true,
+    "elbow": "down",
+    "look": "fist"
+   },
+   "arm_r": {
+    "at": {
+     "to": "$item",
+     "on": "fret"
+    },
+    "contact": true,
+    "elbow": "up",
+    "look": "fret"
+   },
    "head": "rest",
    "legs": "rest",
    "body": "rest"

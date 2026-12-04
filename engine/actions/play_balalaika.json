@@ -38,11 +38,13 @@
     "contact": true
    },
    "arm_r": {
-    "raise": 17,
-    "elbow": 76,
-    "shoulder": 0.16,
-    "wrist": -80,
-    "look": "relaxed"
+    "at": {
+     "to": "$item",
+     "on": "fret"
+    },
+    "contact": true,
+    "elbow": "up",
+    "look": "fret"
    },
    "head": -4
   },
@@ -77,23 +79,18 @@
     "contact": true
    },
    "arm_r": {
-    "raise": {
-     "base": 13,
-     "amp": 13,
+    "at": {
+     "to": "$item",
+     "on": "fret",
+     "amp": [
+      0.04,
+      -0.03
+     ],
      "rate": 0.5
     },
-    "elbow": {
-     "base": 77,
-     "amp": -10,
-     "rate": 0.5
-    },
-    "shoulder": 0.16,
-    "wrist": {
-     "base": -80,
-     "amp": 18,
-     "rate": 2.2
-    },
-    "look": "relaxed"
+    "contact": true,
+    "elbow": "up",
+    "look": "fret"
    },
    "head": {
     "base": -4,
@@ -111,8 +108,22 @@
   {
    "name": "return",
    "time": 0.45,
-   "arm_l": "rest",
-   "arm_r": "rest",
+   "arm_l": {
+    "raise": 52,
+    "elbow": -99,
+    "wrist": 80,
+    "contact": true,
+    "look": "fist"
+   },
+   "arm_r": {
+    "at": {
+     "to": "$item",
+     "on": "fret"
+    },
+    "contact": true,
+    "elbow": "up",
+    "look": "fret"
+   },
    "head": "rest",
    "legs": "rest"
   }
