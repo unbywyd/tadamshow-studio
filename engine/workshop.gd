@@ -76,6 +76,7 @@ static var cfg: Dictionary = {}
 static var row := "one"             # "one" | "all" | "proof" | "pair"
 static var hero_id := ""            # (in a pair: the one on the left, who leads)
 static var partner_id := ""         # a pair: the one on the right
+static var some: Array = []         # row "all": the heroes ticked on the page (none: every hero of the world)
 static var pair_x: Array = [0.37, 0.63]   # a pair: where each stands, a share of the stage's width (dragged by
                                     # the handle under its feet, or the «Расстояние» slider)
 static var _cfg_read := false         # the window's config was read (a stage made again keeps it)
@@ -351,7 +352,8 @@ func _row_heroes() -> Array:
 	var world: Array = cfg.get("heroes", [])
 	var proof: Array = cfg.get("proof", [])
 	if row == "all" and not world.is_empty():
-		return world
+		var ticked := world.filter(func(h: Dictionary) -> bool: return some.has(h["id"]))
+		return ticked if ticked.size() >= 2 else world
 	if row == "proof" and not proof.is_empty():
 		var some := proof.filter(func(h: Dictionary) -> bool: return proof_pick.has(h["id"]))
 		return some if not some.is_empty() else proof.slice(0, PROOF_MAX)
@@ -3516,7 +3518,7 @@ func _hand_apply() -> void:
 
 func state() -> Dictionary:
 	var a := _main()
-	var st := {"world": cfg.get("world", ""), "world_title": cfg.get("world_title", ""), "location": location, "location_piece": loc_sel, "location_unsaved": loc_edits.get(location, {}).keys(), "hero": hero_id, "row": row, "partner": partner_id if row == "pair" else "", "pair_edit": pair_edit, "tab": ["mechanics", "poses", "location"][tab], "action": chosen, "side": _side, "elbow": _elbow_say,
+	var st := {"world": cfg.get("world", ""), "world_title": cfg.get("world_title", ""), "location": location, "location_piece": loc_sel, "location_unsaved": loc_edits.get(location, {}).keys(), "hero": hero_id, "row": row, "some": some if row == "all" else [], "partner": partner_id if row == "pair" else "", "pair_edit": pair_edit, "tab": ["mechanics", "poses", "location"][tab], "action": chosen, "side": _side, "elbow": _elbow_say,
 		"view": a.view if a != null else "front", "pose": pose_now, "poses": poses.size(), "pose_selected": _sel + 1,
 		"cmd_seen": _cmd_seen, "at": Time.get_datetime_string_from_system(false, true)}
 	st["busy"] = _reloading or not _queued.is_empty() or not _shots.is_empty()    # (a batch of commands still under way)
@@ -3864,6 +3866,23 @@ func run(line: String) -> void:
 			if bits.size() > 2:
 				_save_title.text = ":".join(bits.slice(2))
 			_save_action()
+		"heroes":                      # heroes:<id>,<id>…: who is on the stage, as the ticked faces say (the owner,
+			var ids: Array = Array(":".join(bits.slice(1)).split(",", false))   # 05.12): one; two = a pair, left first; more
+			if not ids.is_empty():
+				if row == "pair":
+					_pair_store()
+					if ids.size() == 2 and ids[0] == partner_id and ids[1] == hero_id:
+						pair_pose.reverse()            # (the same two swapped: each keeps its pose)
+				if ids.size() == 1:
+					row = "one"
+				elif ids.size() == 2:
+					row = "pair"
+					partner_id = ids[1]
+				else:
+					row = "all"
+					some = [] if ids.size() >= (cfg.get("heroes", []) as Array).size() else ids
+				hero_id = ids[0]
+				_reload()
 		"hero":                        # hero:<id>: as the hero buttons do (in a pair: the one on the left)
 			var hid := ":".join(bits.slice(1))       # (a proof body's id has a colon: proof:tall)
 			if row == "pair":
