@@ -81,9 +81,6 @@ def why_not(p: str) -> str | None:
     if DOUBLE_EXT.search(p):
         return "a double extension"
     if not _placed(segs, kind):
-        if segs[0] == "actions":            # (mechanics-tz М3: the server takes a world's actions in a later stage)
-            return ("a world's own action: it plays in the kit (tadam play, the workshop); the site takes a world's "
-                    "actions in a later stage, until then a script that calls it plays without it on the site")
         return "not a place of the world folder layout"
     return None
 
@@ -103,6 +100,8 @@ def _placed(segs: list[str], kind: str) -> bool:
         return kind == "json" or kind in IMAGES
     if top == "media" and len(segs) <= 5:
         return kind in IMAGES or kind in SOUNDS
+    if top == "actions" and len(segs) == 2:      # a world's own actions (mechanics-tz 4), the server's same rule
+        return kind == "json" and bool(re.match(r"^[a-z][a-z0-9_]{0,59}(\.check)?\.json$", a))
     if top == "episodes" and re.match(r"^[1-9][0-9]{0,3}$", a) and len(segs) == 3:
         return b in ("script.json", "episode.json", "plan.json") or bool(re.match(r"^cover\.(png|webp|jpe?g)$", b or ""))
     return False

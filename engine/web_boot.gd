@@ -157,6 +157,13 @@ func _begin() -> void:
 		while not bool(JavaScriptBridge.eval("!!window.tadamReady", true)):
 			await get_tree().process_frame
 	_say("start", _i, _files.size())
+	# a world's own actions came with the recipe (the server puts them in user://actions/): the engine takes them
+	# after its own library (stage.gd actions(); mechanics-tz 4)
+	for f: Variant in _files:
+		if f is Dictionary and str(f.get("path", "")).begins_with("user://actions/"):
+			Stage.world_actions_dir = "user://actions"
+			Stage._actions.clear()
+			break
 	# ?res=720: draw the film at 720x1280 and stretch it to the screen (a phone's screen has ~3x more pixels)
 	if _param("res") != "":
 		get_tree().root.content_scale_mode = Window.CONTENT_SCALE_MODE_VIEWPORT
