@@ -101,6 +101,12 @@ def build_parser() -> argparse.ArgumentParser:
     afp.add_argument("--group", default="gesture")
     afp.add_argument("--retime", action="store_true", help="times by the length of the way, not the window's")
     afp.add_argument("--force", action="store_true", help="write over actions/<id>.json")
+    ms = sub.add_parser("master", help="the master mode in your browser on this world folder (as the studio's «Режим "
+                                       "мастера»): poses into actions, the locations; what it saves goes into the folder")
+    ms.add_argument("hero", nargs="?", default=None, help="a hero to open on")
+    ms.add_argument("--port", type=int, default=0, help="the local port (default: any free one)")
+    ms.add_argument("--no-open", action="store_true", help="do not open the browser, only print the address")
+    ms.add_argument("--pack", default=None, help="an engine pack of your own (.pck) instead of the site's current one")
     wk = sub.add_parser("workshop", help="the workshop window: the heroes and their mechanics, poses into actions "
                                          "(tadam workshop [hero]; tadam workshop pose [--fix])")
     wk.add_argument("what", nargs="?", default=None, help="a hero to open on, `pose`, or `run`")
@@ -1028,6 +1034,16 @@ def cmd_action(a) -> int:
     return 2
 
 
+def cmd_master(a) -> int:
+    from tadam import master
+    root = _maybe_world(a)
+    if root is None:
+        _out("tadam: run it inside a world folder (world.json)")
+        return 2
+    master.serve(root, a.hero, port=a.port, open_browser=not a.no_open, pack=a.pack, log=_out)
+    return 0
+
+
 def cmd_workshop(a) -> int:
     from tadam import workshop
     root = _maybe_world(a)
@@ -1081,6 +1097,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     from tadam.world import WorldError
     from tadam.actionkit import ActionError
     from tadam.workshop import WorkshopError
+    from tadam.master import MasterError
     from tadam.join import Stop, banned
     from tadam.keyboard import NoKeyboard
     from tadam.submissions import Refused, missing_lines
@@ -1090,7 +1107,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "rules": cmd_rules, "push": cmd_push, "pull": cmd_pull, "diff": cmd_diff, "status": cmd_status,
                 "submit": cmd_submit, "withdraw": cmd_withdraw, "reply": cmd_reply, "unpublish": cmd_unpublish,
                 "studio-version": cmd_studio_version, "review": cmd_review, "action": cmd_action,
-                "workshop": cmd_workshop}[a.command](a)
+                "workshop": cmd_workshop, "master": cmd_master}[a.command](a)
     except Refused as e:
         _out(f"tadam: {e}" + ("\n" + "\n".join(missing_lines(e.missing)) if e.missing else ""))
         return 1
@@ -1103,6 +1120,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ApiError as e:
         _out(f"tadam: {banned(e) or e}")
         return 1
-    except (WorldError, GenerationError, EngineError, MixError, SyncError, ActionError, WorkshopError) as e:
+    except (WorldError, GenerationError, EngineError, MixError, SyncError, ActionError, WorkshopError, MasterError) as e:
         _out(f"tadam: {e}")
         return 1
