@@ -109,12 +109,16 @@ static var _sized := false
 static var proof_pick: Array = ["proof:plain", "proof:tall", "proof:heavy", "proof:skirt_floor"]   # at most PROOF_MAX side by side
 const PROOF_MAX := 4
 
-var _side := "right"
-var _elbow_say := ""
-var _energy := 1.0
-var _speed := 1.0
+# (static: a hero switched, a pair made, a place changed make the stage again; how the action plays, and the pause at
+# its moment, stay: the owner, 05.12 «всё сбрасывается»)
+static var _side := "right"
+static var _elbow_say := ""
+static var _energy := 1.0
+static var _speed := 1.0
 var speed := 1.0                    # the clock: 0.25 / 0.5 / 1
-var paused := false
+static var paused := false
+static var _play_steps := 0         # physics steps since the chosen action started (to come back to its moment)
+var _resume_at := -1                # a stage made again on a pause: run the action fast up to that step, then hold
 var _steps_wanted := 0
 var _acc := 0.0
 var _over_mode := false             # laid over what plays, instead of a clean switch
@@ -303,7 +307,12 @@ func _ready() -> void:
 	var replay := chosen                  # (_show_mode puts everyone at rest, and that forgets the chosen action)
 	_show_mode(tab)
 	if tab == 0 and replay != "" and actions().has(replay):
-		_play.call_deferred(replay)
+		# the action again on the new stage, and when it was paused: paused at the same moment of it
+		var back := _play_steps
+		(func() -> void:
+			_play(replay)
+			if paused:
+				_resume_at = back).call_deferred()
 	_stamp = _actions_stamp()
 	_set_life()
 	_write_state()
@@ -617,6 +626,15 @@ func _hero_def(id: String) -> Dictionary:
 # ----------------------------------------------------------------------------- the clock
 
 func _physics_process(delta: float) -> void:
+	if _resume_at >= 0:                   # (fast, as it played: its lines issued as they come due)
+		var n := 0
+		while _resume_at >= 0 and n < 240:
+			_issue_due()
+			_one_step(delta)
+			n += 1
+			if _play_steps >= _resume_at:
+				_resume_at = -1
+		return
 	if paused:
 		while _steps_wanted > 0:
 			_steps_wanted -= 1
@@ -632,6 +650,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _one_step(delta: float) -> void:
+	_play_steps += 1
 	if still:
 		_set_life()                      # (a turn makes the hero's motion anew)
 	super._physics_process(delta)
@@ -1788,10 +1807,11 @@ func _play(id: String) -> void:
 	var for_two: bool = act.has("pair") or act.get("partner_only", false) or id in ["give", "receive"]
 	if for_two and actors.size() < 2 and (cfg.get("heroes", []) as Array).size() >= 2:
 		chosen = id
-		row = "all"
+		row = "pair"                             # (the partner: the next hero, as «Пара» picks it)
 		_reload()
 		return
 	chosen = id
+	_play_steps = 0
 	_mark_tile(id)
 	_dirty_state = true
 	_idle = 0
@@ -1900,6 +1920,16 @@ func _replay() -> void:
 		_play(chosen)
 
 
+## «Локоть» changes this action: its own arms play (not a walk, not an instrument the stage plays, not one half of
+## a pair or a hand-over, whose lines are made without it).
+func _elbow_works(act: Dictionary, id: String) -> bool:
+	if not _has_arms(act) or (act.get("group", "") == "move" and _walks(act)):
+		return false
+	if id.begins_with("play_") and act.has("test_items"):
+		return false
+	return not (act.has("pair") or act.get("partner_only", false) or id in ["give", "receive"])
+
+
 static func _has_arms(act: Dictionary) -> bool:
 	for ph: Dictionary in act.get("phases", []):
 		for k: String in ["arm_l", "arm_r", "arms"]:
@@ -1919,7 +1949,7 @@ func _update_how() -> void:
 		return
 	var act: Dictionary = actions()[chosen]
 	var sided: bool = act.get("params", {}).has("side")
-	var elbowed: bool = _has_arms(act) and not (act.get("group", "") == "move" and _walks(act))
+	var elbowed: bool = _elbow_works(act, chosen)
 	_side_row.visible = sided
 	_elbow_row.visible = elbowed
 	_how_title.text = "Как сыграть «%s»" % _title_of(act, chosen)
@@ -2021,8 +2051,8 @@ static func _walks(act: Dictionary) -> bool:
 	return false
 
 
-## What plays now on the main hero, each a tile that lets it go.
-func _refresh_playing() -> void:
+## The lines waiting for every hero to be calm, issued once they are.
+func _issue_due() -> void:
 	if not _due_lines.is_empty() and _pending.is_empty():
 		var calm := true
 		for a: Actor in actors.values():
@@ -2031,6 +2061,11 @@ func _refresh_playing() -> void:
 			for line: Dictionary in _due_lines:
 				_command(line)
 			_due_lines.clear()
+
+
+## What plays now on the main hero, each a tile that lets it go.
+func _refresh_playing() -> void:
+	_issue_due()
 	if _playing_box == null:
 		return
 	var a := _main()
@@ -3523,7 +3558,8 @@ func state() -> Dictionary:
 	var act: Dictionary = actions().get(chosen, {})
 	st["chosen_title"] = _title_of(act, chosen) if not act.is_empty() else ""
 	st["chosen_sided"] = act.get("params", {}).has("side")
-	st["chosen_elbowed"] = not act.is_empty() and _has_arms(act) and not (act.get("group", "") == "move" and _walks(act))
+	st["chosen_elbowed"] = not act.is_empty() and _elbow_works(act, chosen)
+	st["chosen_two"] = not act.is_empty() and (act.get("group", "") == "two" or act.has("pair") or act.get("partner_only", false))
 	st["energy"] = _energy
 	st["tempo"] = _speed
 	st["stack"] = _over_mode
@@ -3882,6 +3918,12 @@ func run(line: String) -> void:
 			_replay()
 		"stack":                       # stack:1 / stack:0: as «Следующее — поверх этого» does
 			_over_mode = bits.size() > 1 and bits[1] == "1"
+		"halt":                        # halt: «Стоп»: everything let go, the heroes at rest, the clock running; the
+			_pending = {}              # chosen action stays chosen (▶ plays it again)
+			_due_lines.clear()
+			_let_go()
+			_set_paused(false)
+			_dirty_state = true
 		"stop":                        # stop:<action>: as its ✕ in «Играет» does (let go)
 			for h: Actor in actors.values():
 				for rr in h.motion.runs:
