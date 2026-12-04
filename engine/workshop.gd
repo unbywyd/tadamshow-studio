@@ -76,6 +76,7 @@ static var hero_id := ""            # (in a pair: the one on the left, who leads
 static var partner_id := ""         # a pair: the one on the right
 static var pair_x: Array = [0.37, 0.63]   # a pair: where each stands, a share of the stage's width (dragged by
                                     # the handle under its feet, or the «Расстояние» slider)
+static var _cfg_read := false         # the window's config was read (a stage made again keeps it)
 static var _queued: Array = []        # commands still to run once the stage made again by one of them is up
 static var no_panel := false         # the window is the stage alone (a page draws the controls: cfg "panel": false / --no-panel)
 static var pair_depth: Array = [0.0, 0.0]   # a pair: how far back each stands (a share of the ground's depth)
@@ -172,13 +173,15 @@ class Dots extends Node2D:
 
 
 func _ready() -> void:
-	if cfg.is_empty():
-		var path := ""
-		for a in OS.get_cmdline_user_args():
-			if a.begins_with("--config="):
-				path = a.trim_prefix("--config=")
-		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path)) if path != "" else null
-		cfg = parsed if parsed is Dictionary else {}
+	if not _cfg_read:                            # (once a window: its config from --config, or handed by web_boot)
+		_cfg_read = true
+		if cfg.is_empty():
+			var path := ""
+			for a in OS.get_cmdline_user_args():
+				if a.begins_with("--config="):
+					path = a.trim_prefix("--config=")
+			var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path)) if path != "" else null
+			cfg = parsed if parsed is Dictionary else {}
 		hero_id = str(cfg.get("hero", ""))
 		location = str(cfg.get("location", ""))
 		no_panel = not bool(cfg.get("panel", true)) or "--no-panel" in OS.get_cmdline_user_args() or OS.has_feature("web")
@@ -440,7 +443,6 @@ func _stand_mouse(event: InputEvent, m: Vector2) -> bool:
 func _draw_stands(canvas: Node2D) -> void:
 	if row != "pair":
 		return
-	var font := ThemeDB.fallback_font
 	for k in 2:
 		var at := _stand_point(k)
 		if not is_finite(at.x):
@@ -449,7 +451,11 @@ func _draw_stands(canvas: Node2D) -> void:
 			canvas.draw_line(Vector2(_stand_at, floor_y - 40.0), Vector2(_stand_at, floor_y + 22.0), C_CHOSEN, 3.0, true)
 			at.x = _stand_at
 		canvas.draw_rect(Rect2(at - Vector2(30, 15), Vector2(60, 30)), C_CHOSEN if _stand_drag == k else C_INK, true)
-		canvas.draw_string(font, at + Vector2(-30, 8), "⇆", HORIZONTAL_ALIGNMENT_CENTER, 60, 24, Color.WHITE)
+		# ⇆ drawn, not written: a browser's font may have no such sign
+		for dir: float in [-1.0, 1.0]:
+			var tip := at + Vector2(dir * 18.0, 0.0)
+			canvas.draw_line(at - Vector2(dir * 2.0, 0.0), tip, Color.WHITE, 2.5, true)
+			canvas.draw_colored_polygon(PackedVector2Array([tip + Vector2(dir * 5.0, 0.0), tip + Vector2(-dir * 4.0, -6.0), tip + Vector2(-dir * 4.0, 6.0)]), Color.WHITE)
 
 
 ## A pair: the left (0) or the right (1) hero.
@@ -3429,6 +3435,27 @@ func state() -> Dictionary:
 	st["layers"] = {"whole": _layer_now("whole") if row == "pair" else "", "arm_r": _layer_now("arm_r"), "arm_l": _layer_now("arm_l"), "legs": _layer_now("legs")}
 	st["heroes"] = (cfg.get("heroes", []) as Array).map(func(h: Dictionary) -> String: return str(h.get("id", "")))
 	st["locations"] = (cfg.get("locations", []) as Array).map(func(l: Dictionary) -> String: return str(l.get("id", "")))
+	var titles := {}
+	for h: Dictionary in cfg.get("heroes", []):
+		titles[str(h.get("id", ""))] = str(h.get("title", h.get("id", "")))
+	st["hero_titles"] = titles
+	var ltitles := {}
+	for l: Dictionary in cfg.get("locations", []):
+		ltitles[str(l.get("id", ""))] = str(l.get("title", l.get("id", "")))
+	st["location_titles"] = ltitles
+	st["gap"] = snappedf(float(pair_x[1]) - float(pair_x[0]), 0.005)
+	st["paused"] = paused
+	st["speed"] = speed
+	st["breath"] = not still
+	st["dots"] = _dots_on
+	var cards: Array = []
+	for i in poses.size():
+		var p: Dictionary = poses[i]
+		var words := _pose_words(p.get("pose", {}))
+		if row == "pair" and p.get("partner", null) is Dictionary:
+			words = "слева: %s · справа: %s" % [words, _pose_words(p["partner"])]
+		cards.append({"n": i + 1, "words": words, "time": float(p.get("time", 0.5)), "ease": str(p.get("ease", "inout")), "hold": bool(p.get("hold", false))})
+	st["cards"] = cards
 	return st
 
 
@@ -3646,9 +3673,55 @@ func run(line: String) -> void:
 			_stand_to(int(bits[1]), float(bits[2]))
 		"edit":                        # edit:0 / edit:1: whose pose the dots change, as «Правлю позу» does
 			_pick_edit(int(bits[1]))
-		"save":                        # save:<id>: as «Сохранить» does
+		"save":                        # save:<id>[:<title>]: as «Сохранить» does
 			_save_id.text = bits[1]
+			if bits.size() > 2:
+				_save_title.text = ":".join(bits.slice(2))
 			_save_action()
+		"hero":                        # hero:<id>: as the hero buttons do (in a pair: the one on the left)
+			var hid := bits[1]
+			if row == "pair":
+				_pair_store()
+				if hid == partner_id:
+					partner_id = hero_id
+					pair_pose.reverse()
+			hero_id = hid
+			_reload()
+		"card":                        # card:<n>:time:<s> | ease:<e> | hold:<0|1> | up | down | delete | select (n from 1)
+			var ci := int(bits[1]) - 1
+			if ci >= 0 and ci < poses.size() and bits.size() > 2:
+				match bits[2]:
+					"time":
+						poses[ci]["time"] = snappedf(clampf(float(bits[3]), 0.05, 5.0), 0.05)
+					"ease":
+						poses[ci]["ease"] = bits[3]
+					"hold":
+						poses[ci]["hold"] = bits[3] == "1"
+					"up":
+						_move_pose(ci, -1)
+					"down":
+						_move_pose(ci, 1)
+					"delete":
+						_delete_pose(ci)
+					"select":
+						_select_pose(ci)
+				_fill_poses()
+				_save_poses()
+		"clear":                       # clear: as «Очистить» does (the pose cards)
+			poses.clear()
+			_sel = -1
+			_fill_poses()
+			_save_poses()
+		"pause":                       # pause:1 / pause:0: as «Пауза» does
+			_set_paused(bits.size() > 1 and bits[1] == "1")
+		"step":                        # step: as «Кадр ▸» does
+			_set_paused(true)
+			_steps_wanted += 1
+		"speed":                       # speed:<0.25|0.5|1>: as the clock's speed does
+			speed = clampf(float(bits[1]), 0.05, 2.0)
+		"breath":                      # breath:1 / breath:0: as «Дыхание» does
+			still = not (bits.size() > 1 and bits[1] == "1")
+			_set_life()
 		"select":                      # select:<n>: the n-th pose onto the hero (1 = the first)
 			_select_pose(int(bits[1]) - 1)
 		"where":                       # where:<file>: where the main hero's dots are (stage px)

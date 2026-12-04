@@ -263,6 +263,36 @@ def ask(root: Path | str, do: str, wait: float = 6.0, **more) -> dict:
     raise WorkshopError("the workshop window did not answer: is it open (and on the «Позы» tab for a fix)?")
 
 
+def web_recipe(root: Path | str, hero: str | None = None, base_url: str = "/world") -> dict:
+    """The recipe that starts the workshop in a BROWSER (engine/web_boot.gd "workshop"; docs/master-mode-tz.md):
+    {"files": [{"url", "path"}], "workshop": its config}. The world's files go to user://world/ (the heroes, the
+    actions, the locations, their small cards; a big picture with tiles goes as its tiles only), the config's paths
+    point there; no other worlds, no state folder, no panel (the page draws the controls)."""
+    from urllib.parse import quote
+    root = Path(root).resolve()
+    rp = root.as_posix()
+    cfg = config(root, hero, with_proof=False)
+    cfg["worlds"], cfg["state_dir"], cfg["panel"] = [], "", False
+    text = json.dumps(cfg, ensure_ascii=False).replace(rp + "/", "user://world/").replace(json.dumps(rp), json.dumps("user://world"))
+    cfg = json.loads(text)
+    tiled = {m.with_name(m.name[: -len(".tiles.json")]) for m in root.glob("sets/*/*.tiles.json")}
+    files = []
+
+    def add(p: Path) -> None:
+        rel = p.relative_to(root).as_posix()
+        files.append({"url": f"{base_url}/{quote(rel)}", "path": f"user://world/{rel}"})
+
+    for top in ("heroes", "actions", "sets"):
+        for p in sorted((root / top).rglob("*")) if (root / top).is_dir() else []:
+            if not p.is_file() or p.suffix in (".bak", ".tmp", ".import", ".off") or p.with_suffix("") in tiled                     or (top == "heroes" and p.name in ("sheet.png", "portrait.png", "report.json")):   # (the cutter's, not the engine's)
+                continue
+            add(p)
+    for p in (root / "world.json", *sorted((state_dir(root) / "thumbs").glob("*.png"))):
+        if p.is_file():
+            add(p)
+    return {"files": files, "workshop": cfg}
+
+
 def run(root: Path | str, cmds: list[str], wait: float = 20.0) -> dict:
     """Commands of the workshop's language (docs/master-mode-tz.md 4) to the open window, in order; once it has run
     them (a command that makes the stage again: the rest after it, on the new stage) its state and the events they

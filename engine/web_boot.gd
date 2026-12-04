@@ -6,6 +6,7 @@ extends Node
 ##         "args": ["--scene=…", "--seconds=…"],               ONE scene (played as it is), or
 ##         "shots": [{ "scene": "user://film/sh1", "seconds": 6.01, "frames": 180 }] }   a FILM: shot after shot, or
 ##         "player": { a playlist of engine/player.gd, "mode": "play" }   the PLAYER the page drives (player.gd _web_commands)
+##         "workshop": { the workshop's config, its paths user:// }   the WORKSHOP the page drives (docs/master-mode-tz.md)
 ##  2. downloads every file into user:// (the browser's own storage) at its path, LANES at a time,
 ##  3. starts res://stage.tscn with the arguments (stage.gd reads them from Stage.boot_args).
 ## ?rec=1 with "shots": the film is RENDERED, not played: the page runs the engine with --fixed-fps, so every drawn
@@ -15,6 +16,7 @@ extends Node
 
 const Stage := preload("res://stage.gd")
 const PlayerScript := preload("res://player.gd")
+const WorkshopScript := preload("res://workshop.gd")
 const SoundScript := preload("res://sound.gd")
 
 ## Files come down on LANES requests at once (one after another, ~100 files took most of a minute), in big chunks:
@@ -26,6 +28,7 @@ var _files: Array = []
 var _args: PackedStringArray = []
 var _shots: Array = []
 var _player: Dictionary = {}   # "player": a playlist of engine/player.gd: the PLAYER a page drives (the playground's editor)
+var _workshop: Dictionary = {} # "workshop": the workshop's config: the WORKSHOP a page drives (the master mode)
 var _i := 0           # files done
 var _asked := 0       # files asked for
 var _failed := false
@@ -85,6 +88,8 @@ func _on_recipe(result: int, code: int, _h: PackedStringArray, body: PackedByteA
 	_shots = r.get("shots", [])
 	if r.get("player", null) is Dictionary:
 		_player = r["player"]
+	if r.get("workshop", null) is Dictionary:
+		_workshop = r["workshop"]
 	# small files handed over in the recipe itself (every shot's scene.json for this cast)
 	for w in r.get("write", []):
 		var path := str(w["path"])
@@ -159,6 +164,10 @@ func _begin() -> void:
 	if not _player.is_empty():
 		PlayerScript.boot_plan = _player
 		get_tree().change_scene_to_file("res://player.tscn")
+		return
+	if not _workshop.is_empty():
+		WorkshopScript.cfg = _workshop             # (the window reads it as it would its config.json)
+		get_tree().change_scene_to_file("res://workshop.tscn")
 		return
 	if not _shots.is_empty():
 		var film := Film.new()
