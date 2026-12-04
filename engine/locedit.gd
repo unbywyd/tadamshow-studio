@@ -22,6 +22,7 @@ var _drag := ""                         # the piece being dragged
 var _drag_off := Vector2.ZERO           # (the pointer's offset from the piece's corner, in its own layer's px)
 var _round := 0.0                       # «Полный круг»: seconds left
 var _strip_drag := false
+var _strip_base: Image                   # the location's base picture, small: the strip is drawn from it and the pieces
 
 
 func _init(workshop, location: Dictionary) -> void:
@@ -44,6 +45,10 @@ func page() -> Control:
 		var got: Array = ws._set_picture(ws._scene_file(bg))
 		if not got.is_empty():
 			tex = got[1]
+			_strip_base = (got[0] as Image).duplicate()
+			_strip_base.convert(Image.FORMAT_RGBA8)
+			var sw: int = mini(2560, _strip_base.get_width())
+			_strip_base.resize(sw, maxi(1, roundi(sw * float(_strip_base.get_height()) / _strip_base.get_width())), Image.INTERPOLATE_BILINEAR)
 	# (the strip fills the panel's width, its height by the picture's shape; the window's marks on it, cut at its edges)
 	var ratio: float = float(tex.get_width()) / float(tex.get_height()) if tex != null else 6.0
 	var box := Control.new()
@@ -61,6 +66,7 @@ func page() -> Control:
 	_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_strip.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	box.add_child(_strip)
+	_draw_strip()
 	_marks = Marks.new()
 	_marks.ed = self
 	_marks.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -167,6 +173,37 @@ func _strip_input(e: InputEvent) -> void:
 
 # ----------------------------------------------------------------------------- the pieces
 
+## The strip: the base picture with the backdrops and every piece where it stands now (moved ones too).
+func _draw_strip() -> void:
+	if _strip == null or _strip_base == null:
+		return
+	var img: Image = _strip_base.duplicate()
+	var S := Vector2(img.get_width(), img.get_height())
+	var sc: Dictionary = loc.get("scene", {})
+	var all: Array = []
+	for b: Dictionary in sc.get("backdrops", []):
+		all.append(b)
+	for p: Dictionary in sc.get("pieces", []):
+		all.append(_def(str(p.get("id", ""))) if p.has("id") else p)
+	for p: Dictionary in all:
+		var r: Array = p.get("rect", [])
+		if r.size() < 4 or str(p.get("image", "")) == "":
+			continue
+		var got: Array = ws._set_picture(ws._scene_file(str(p["image"])))
+		if got.is_empty():
+			continue
+		var w: int = maxi(1, roundi(float(r[2]) * S.x))
+		var h: int = maxi(1, roundi(float(r[3]) * S.y))
+		var pic: Image = (got[0] as Image).duplicate()
+		pic.convert(Image.FORMAT_RGBA8)
+		pic.resize(w, h, Image.INTERPOLATE_BILINEAR)
+		var at := Vector2i(roundi(float(r[0]) * S.x), roundi(float(r[1]) * S.y))
+		img.blend_rect(pic, Rect2i(0, 0, w, h), at)
+		if at.x + w > img.get_width():                 # (a piece over the seam: its end shows at the start)
+			img.blend_rect(pic, Rect2i(0, 0, w, h), at - Vector2i(img.get_width(), 0))
+	_strip.texture = ImageTexture.create_from_image(img)
+
+
 func _edits() -> Dictionary:
 	var all: Dictionary = ws.loc_edits
 	if not all.has(loc["id"]):
@@ -200,6 +237,7 @@ func _remember(pid: String, base_share: float = -1.0) -> void:
 		var base: float = W.y * float(d.get("base", float(d["rect"][1]) + float(d["rect"][3])))
 		pc["z"] = ws.space.ground_of(Vector2(r.get_center().x, base)).y
 	_show_info()
+	_draw_strip()
 
 
 func choose(pid: String, go: bool) -> void:
@@ -353,9 +391,10 @@ func save() -> void:
 	out.store_string(JSON.stringify(st, " ", false) + "\n")
 	out.close()
 	ws._log("location", "локация «%s»: сохранено предметов %d" % [str(loc.get("title", loc["id"])), n])
-	ws._say("Сохранено в set.json: %d предм." % n)
+	ws._say("Готово: в «%s» записаны места %d предм. (%s). Фильмы с этой локацией возьмут их; прежняя версия — set.json.bak." % [str(loc.get("title", loc["id"])), n, ", ".join(_edits().keys())])
 	_edits().clear()
 	_show_info()
+	_draw_strip()
 
 
 # ----------------------------------------------------------------------------- drawing
