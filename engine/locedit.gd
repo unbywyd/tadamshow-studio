@@ -39,18 +39,12 @@ func page() -> Control:
 		col.add_child(ws._note("Выберите локацию в строке «Локация» выше: здесь будет она вся и её предметы.", 18))
 		return col
 	col.add_child(ws._help("Вся локация: нажмите или ведите по полосе — камера поедет туда. Предмет на сцене тяните мышью, колесо — крупнее или мельче, Q / E — дальше или ближе (за героем или перед ним).", 16))
-	var tex: Texture2D = null
 	var bg: String = str(loc.get("scene", {}).get("background", ""))
 	if bg != "":
-		var got: Array = ws._set_picture(ws._scene_file(bg))
-		if not got.is_empty():
-			tex = got[1]
-			_strip_base = (got[0] as Image).duplicate()
-			_strip_base.convert(Image.FORMAT_RGBA8)
-			var sw: int = mini(2560, _strip_base.get_width())
-			_strip_base.resize(sw, maxi(1, roundi(sw * float(_strip_base.get_height()) / _strip_base.get_width())), Image.INTERPOLATE_BILINEAR)
+		_strip_base = ws._picture_small(ws._scene_file(bg), 2560)     # (from its tiles when it has them)
 	# (the strip fills the panel's width, its height by the picture's shape; the window's marks on it, cut at its edges)
-	var ratio: float = float(tex.get_width()) / float(tex.get_height()) if tex != null else 6.0
+	var ratio: float = float(_strip_base.get_width()) / float(_strip_base.get_height()) if _strip_base != null else 6.0
+	var tex: Texture2D = ImageTexture.create_from_image(_strip_base) if _strip_base != null else null
 	var box := Control.new()
 	box.clip_contents = true
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL

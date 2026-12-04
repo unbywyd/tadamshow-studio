@@ -124,11 +124,20 @@ def _refuse_scan(sc: folder.Scan) -> None:
         raise SyncError("no world.json")
 
 
+def _tile_sets(root: Path) -> None:
+    """Every set's big background gets its tiles (tiles.py) before the folder is scanned: they go with the push."""
+    from tadam import resolve
+    w = World(Path(root))
+    for slug in w.sets():
+        resolve._set_part(w, slug)
+
+
 def push(root: Path, api: Api, confirm: bool = False, log=print) -> Pushed:
     from tadam import check, issues
     root = Path(root)
     slug = world_slug(root)
     lk = _linked(root, api, slug)
+    _tile_sets(root)                             # (before the check: the tiles are files of the push too)
     found = check.check_world(root)
     errors = [i for i in found if i.level == "error"]
     if errors:

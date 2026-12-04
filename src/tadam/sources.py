@@ -17,6 +17,7 @@ say "generated" and one file in it "own". Every png / webp / jpg / mp3 / wav / o
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from tadam import folder, schema
@@ -66,6 +67,17 @@ def source_of(sources: dict | None, path: str) -> dict | None:
     return files[best] if best else None
 
 
+def tile_owner(path: str, names: set[str]) -> str:
+    """A big picture's tile (`<stem>.t<n>.webp`, tiles.py) comes from its picture: that picture's path; else `path`."""
+    t = re.match(r"^(.*)\.t\d+\.webp$", path)
+    if not t or f"{t.group(1)}.tiles.json" not in names:
+        return path
+    for ext in ("png", "webp", "jpg", "jpeg"):
+        if f"{t.group(1)}.{ext}" in names:
+            return f"{t.group(1)}.{ext}"
+    return path
+
+
 def check(root: Path, paths: list[str] | None = None) -> list[Issue]:
     """Every picture and sound the push would send has a source. `paths`: the folder's sent files (default: scan)."""
     root = Path(root)
@@ -73,7 +85,8 @@ def check(root: Path, paths: list[str] | None = None) -> list[Issue]:
         paths = list(folder.scan(root, hashing=False).manifest)
     sources, out = load(root)
     media = sorted(p for p in paths if kind(p))
-    missing = [p for p in media if not source_of(sources, p)]
+    names = set(paths)
+    missing = [p for p in media if not source_of(sources, tile_owner(p, names))]
     if missing and FILE not in paths:
         out.append(Issue("error", FILE, "no_sources", f"the folder has no sources.json: {len(missing)} picture(s) and "
                                                       f"sound(s) have no source; {HOW}"))

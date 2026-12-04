@@ -231,7 +231,7 @@ def test_the_window_keeps_a_pose_and_gives_it_back(tmp_path):
     root = _world(tmp_path)
     cfg = workshop.config(root, "archivist", with_proof=False)
     d = workshop.state_dir(root)
-    d.mkdir(parents=True)
+    d.mkdir(parents=True, exist_ok=True)          # (the location cards may have made it: thumbs/)
     (d / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
     a, b = (tmp_path / "a.json").as_posix(), (tmp_path / "b.json").as_posix()
     seq = f"still@5,tab:1@20,drag:hand_r:480:520@40,where:{a}@200,fix@210,rest@220,select:1@240,where:{b}@440,quit@450"
@@ -259,7 +259,7 @@ def test_the_wrist_dot_turns_the_hand_and_the_pose_keeps_it(tmp_path):
     root = _world(tmp_path)
     cfg = workshop.config(root, "archivist", with_proof=False)
     d = workshop.state_dir(root)
-    d.mkdir(parents=True)
+    d.mkdir(parents=True, exist_ok=True)          # (the location cards may have made it: thumbs/)
     (d / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
     a, b, h = (tmp_path / "a.json").as_posix(), (tmp_path / "b.json").as_posix(), (tmp_path / "h.json").as_posix()
     seq = (f"still@5,tab:1@20,drag:hand_r:480:520@40,dot:turn_r:{a}@120,dot:hand_r:{h}@120,drag:turn_r:620:440@130,"
@@ -296,7 +296,7 @@ def test_the_dots_follow_the_real_mouse(tmp_path):
     root = _world(tmp_path)
     cfg = workshop.config(root, "archivist", with_proof=False)
     d = workshop.state_dir(root)
-    d.mkdir(parents=True)
+    d.mkdir(parents=True, exist_ok=True)          # (the location cards may have made it: thumbs/)
     (d / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
     cmd = workshop.command(d / "config.json", window=(1480, 1280))
     cmd[cmd.index("--position") + 1] = "6000,0"
@@ -317,7 +317,7 @@ def test_the_hand_buttons_replay_the_action_at_once(tmp_path):
     root = _world(tmp_path)
     cfg = workshop.config(root, "archivist", with_proof=False)
     d = workshop.state_dir(root)
-    d.mkdir(parents=True)
+    d.mkdir(parents=True, exist_ok=True)          # (the location cards may have made it: thumbs/)
     (d / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
     cmd = workshop.command(d / "config.json")
     cmd[cmd.index("--position") + 1] = "6000,0"
@@ -363,7 +363,7 @@ def test_a_pose_made_by_hand_is_kept_in_angles(tmp_path):
     root = _world(tmp_path)
     cfg = workshop.config(root, "archivist", with_proof=False)
     d = workshop.state_dir(root)
-    d.mkdir(parents=True)
+    d.mkdir(parents=True, exist_ok=True)          # (the location cards may have made it: thumbs/)
     (d / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
     a, b = (tmp_path / "a.json").as_posix(), (tmp_path / "b.json").as_posix()
     seq = f"still@5,tab:1@20,drag:hand_r:520:480@40,where:{a}@200,fix@210,rest@220,select:1@240,where:{b}@440,quit@450"
@@ -387,7 +387,7 @@ def test_a_pose_and_the_log_are_copied_for_the_assistant(tmp_path):
     root = _world(tmp_path)
     cfg = workshop.config(root, "archivist", with_proof=False)
     d = workshop.state_dir(root)
-    d.mkdir(parents=True)
+    d.mkdir(parents=True, exist_ok=True)          # (the location cards may have made it: thumbs/)
     (d / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
     one, logc = (tmp_path / "one.txt").as_posix(), (tmp_path / "log.txt").as_posix()
     seq = (f"still@5,play:wave@20,tab:1@100,drag:hand_r:480:520@120,fix@180,copy:1@190,clip:{one}@300,"
@@ -412,7 +412,7 @@ def test_a_pose_for_two_is_set_fixed_and_saved_as_a_pair(tmp_path):
     root = _world(tmp_path)
     cfg = workshop.config(root, "archivist", with_proof=False)
     d = workshop.state_dir(root)
-    d.mkdir(parents=True)
+    d.mkdir(parents=True, exist_ok=True)          # (the location cards may have made it: thumbs/)
     (d / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
     cmd = workshop.command(d / "config.json")
     cmd[cmd.index("--position") + 1] = "6000,0"
@@ -451,7 +451,7 @@ def test_a_wheel_steered_by_many_never_throws_a_hand_off(tmp_path):
     root = _world(tmp_path)
     cfg = workshop.config(root, "archivist", with_proof=True)
     d = workshop.state_dir(root)
-    d.mkdir(parents=True)
+    d.mkdir(parents=True, exist_ok=True)          # (the location cards may have made it: thumbs/)
     (d / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
     cmd = workshop.command(d / "config.json", window=(1480, 1280))
     cmd[cmd.index("--position") + 1] = "6000,0"
@@ -475,7 +475,7 @@ def test_the_elbow_is_set_by_hand_and_stays_where_it_was_put(tmp_path):
     root = _world(tmp_path)
     cfg = workshop.config(root, "archivist", with_proof=False)
     d = workshop.state_dir(root)
-    d.mkdir(parents=True)
+    d.mkdir(parents=True, exist_ok=True)          # (the location cards may have made it: thumbs/)
     (d / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
     cmd = workshop.command(d / "config.json")
     cmd[cmd.index("--position") + 1] = "6000,0"

@@ -128,7 +128,7 @@ def test_where_when_the_window_is_gone_or_the_script_changed(world, capsys):
 def test_a_new_window_starts_clean(world):
     w = World(world)
     d = render.state_dir(w)
-    d.mkdir(parents=True)
+    d.mkdir(parents=True, exist_ok=True)
     for n in ("state.json", "pause.png", "mark-1.png", "mark-12.png", "library.json", "keep.txt"):
         (d / n).write_text("x", encoding="utf-8")
     render.clear_state(w)

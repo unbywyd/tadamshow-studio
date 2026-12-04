@@ -225,10 +225,9 @@ func _ready() -> void:
 		# a WIDE location (a ring, a long street): its world is as wide as its picture. The heroes stand where the
 		# camera of the «Локация» mode looks, as close together as on the bare floor (their x was laid out for 720)
 		if str(part.get("world", "")) == "picture" and part.has("background"):
-			var got := _set_picture(_scene_file(str(part["background"])))
-			if not got.is_empty():
-				var img: Image = got[0]
-				var ww: float = SIZE.y * clampf(float(part.get("scale", 1.0)), 0.5, 4.0) * img.get_width() / img.get_height()
+			var psz := _picture_size(_scene_file(str(part["background"])))
+			if psz.x > 0.0:
+				var ww: float = SIZE.y * clampf(float(part.get("scale", 1.0)), 0.3, 4.0) * psz.x / psz.y
 				if ww > SIZE.x * 1.05:
 					_wide = true
 					for a: Dictionary in acts:
@@ -1216,10 +1215,9 @@ func _location_thumb(id: String) -> Texture2D:
 			_thumbs[id] = ImageTexture.create_from_image(small)
 			return _thumbs[id]
 	var bg: String = str(_location_def(id).get("scene", {}).get("background", ""))
-	var got := _set_picture(_scene_file(bg)) if bg != "" else []
-	if got.is_empty():
+	var img: Image = _picture_small(_scene_file(bg), 4096) if bg != "" else null
+	if img == null:
 		return null
-	var img: Image = (got[0] as Image).duplicate()
 	var w: int = img.get_width()
 	var h: int = img.get_height()
 	var cw: int = mini(w, int(h * 1.6))                  # (a ring: its middle, the card's shape)

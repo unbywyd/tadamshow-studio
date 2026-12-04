@@ -96,6 +96,8 @@ def _set_part(world: World, slug: str) -> tuple[dict, list[str]]:
         bg = f(st["background"])
         if bg:
             out["background"] = bg
+            from tadam import tiles
+            tiles.ensure(bg)                     # (a picture wider than a browser's texture: its tiles beside it)
     for k in SET_KEYS:
         if k in st:
             out[k] = st[k]

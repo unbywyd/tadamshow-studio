@@ -347,16 +347,23 @@ func _ready() -> void:
 	Puppet.hand_style = "" if hs == "drawn" else hs
 	VideoHead.loop = bool(spec.get("clip_loop", true))
 	seconds = seconds_arg if seconds_arg > 0.0 else float(spec.get("seconds", 10.0))
-	var bg_image: Image = null
 	var bg_tex: ImageTexture = null
+	var bg_size := Vector2.ZERO             # the background picture's size, px (0: none)
+	var bg_path := ""
+	var bg_tiles := {}                      # a big picture's TILES (src/tadam/tiles.py): drawn in its place
 	if spec.has("background"):
-		var got := _set_picture(_scene_file(spec["background"]))
-		if not got.is_empty():
-			bg_image = got[0]
-			bg_tex = got[1]
-	if bg_image != null and spec.get("world", "") == "picture":
-		var tall: float = SIZE.y * clampf(float(spec.get("scale", 1.0)), 0.5, 4.0)
-		world = Vector2(roundf(tall * bg_image.get_width() / bg_image.get_height()), roundf(tall))
+		bg_path = _scene_file(spec["background"])
+		bg_tiles = _tiles_of(bg_path)
+		if not bg_tiles.is_empty():
+			bg_size = Vector2(float(bg_tiles["width"]), float(bg_tiles["height"]))
+		else:
+			var got := _set_picture(bg_path)
+			if not got.is_empty():
+				bg_tex = got[1]
+				bg_size = Vector2((got[0] as Image).get_size())
+	if bg_size.x > 0.0 and spec.get("world", "") == "picture":
+		var tall: float = SIZE.y * clampf(float(spec.get("scale", 1.0)), 0.3, 4.0)
+		world = Vector2(roundf(tall * bg_size.x / bg_size.y), roundf(tall))
 		wrap = bool(spec.get("wrap", false))
 	floor_y = world.y * float(spec.get("floor", 0.86))       # (a share of the world's height: of the place)
 	space = Space.new()
@@ -381,17 +388,34 @@ func _ready() -> void:
 	var ground := Node2D.new()
 	ground.draw.connect(_draw_ground.bind(ground))
 	_back.add_child(ground)
-	if bg_image != null:
-		var bg := Sprite2D.new()
-		bg.texture = bg_tex
-		bg.centered = true
-		bg.position = world * 0.5
-		var k: float = maxf(world.x / bg_image.get_width(), world.y / bg_image.get_height())
+	if bg_size.x > 0.0:
+		var k: float = maxf(world.x / bg_size.x, world.y / bg_size.y)
+		var bg := Node2D.new()                    # (the picture, or its tiles, centred on the world as it covers it)
+		bg.position = world * 0.5 - bg_size * k * 0.5
 		bg.scale = Vector2.ONE * k
+		if bg_tiles.is_empty():
+			var sp := Sprite2D.new()
+			sp.texture = bg_tex
+			sp.centered = false
+			bg.add_child(sp)
+		else:
+			for t: Dictionary in bg_tiles["tiles"]:
+				var tp: String = bg_path.get_base_dir().path_join(str(t["file"]))
+				var got_t := _set_picture(tp)
+				if got_t.is_empty():
+					push_warning("stage: no tile %s" % tp)
+					continue
+				var sp := Sprite2D.new()
+				sp.texture = got_t[1]
+				sp.centered = false
+				sp.region_enabled = true          # (its own part: the neighbours' strips round it only feed the filter)
+				sp.region_rect = Rect2(float(t["left"]), 0.0, float(t["w"]), bg_size.y)
+				sp.position = Vector2(float(t["x"]), 0.0)
+				bg.add_child(sp)
 		_back.add_child(bg)
 		if wrap:                                  # (the ring once more on each side: the window never sees its end)
 			for side: float in [-1.0, 1.0]:
-				var again := bg.duplicate() as Sprite2D
+				var again := bg.duplicate() as Node2D
 				again.position = bg.position + Vector2(side * world.x, 0.0)
 				_back.add_child(again)
 	# FAR LAYERS behind the background (a city through a window cut in it): each at its own depth scale, so they
@@ -1956,6 +1980,52 @@ static func _only_frames(line: Dictionary) -> bool:
 
 ## A picture of the set from its file: [Image, ImageTexture], read once a run (again if the file changed), [] if it
 ## cannot be read. `mip`: with mipmaps (a far layer, drawn small).
+## The TILES of a big picture (src/tadam/tiles.py: `<stem>.tiles.json` beside it), or {} when it has none.
+static func _tiles_of(path: String) -> Dictionary:
+	var m: String = path.simplify_path().get_basename() + ".tiles.json"
+	if not FileAccess.file_exists(m):
+		return {}
+	var d: Variant = JSON.parse_string(FileAccess.get_file_as_string(m))
+	return d if d is Dictionary and (d as Dictionary).get("tiles", null) is Array and (d as Dictionary).has("width") else {}
+
+
+## A picture's size, px, from its tiles when it has them (the big picture is never opened then); ZERO if none.
+static func _picture_size(path: String) -> Vector2:
+	var t := _tiles_of(path)
+	if not t.is_empty():
+		return Vector2(float(t["width"]), float(t["height"]))
+	var got := _set_picture(path)
+	return Vector2((got[0] as Image).get_size()) if not got.is_empty() else Vector2.ZERO
+
+
+## A picture made small (`width` px wide at most), from its tiles when it has them: a strip, a card. null if none.
+static func _picture_small(path: String, width: int) -> Image:
+	var t := _tiles_of(path)
+	if t.is_empty():
+		var got := _set_picture(path)
+		if got.is_empty():
+			return null
+		var img: Image = (got[0] as Image).duplicate()
+		img.convert(Image.FORMAT_RGBA8)
+		var w0: int = mini(width, img.get_width())
+		img.resize(w0, maxi(1, roundi(w0 * float(img.get_height()) / img.get_width())), Image.INTERPOLATE_BILINEAR)
+		return img
+	var W: float = float(t["width"])
+	var s: float = minf(1.0, float(width) / W)
+	var out := Image.create(maxi(1, roundi(W * s)), maxi(1, roundi(float(t["height"]) * s)), false, Image.FORMAT_RGBA8)
+	for tl: Dictionary in t["tiles"]:
+		var got_t := _set_picture(path.simplify_path().get_base_dir().path_join(str(tl["file"])))
+		if got_t.is_empty():
+			continue
+		var part: Image = (got_t[0] as Image).get_region(Rect2i(int(tl["left"]), 0, int(tl["w"]), int(t["height"])))
+		part.convert(Image.FORMAT_RGBA8)
+		var x0: int = roundi(float(tl["x"]) * s)
+		var x1: int = roundi((float(tl["x"]) + float(tl["w"])) * s)
+		part.resize(maxi(1, x1 - x0), out.get_height(), Image.INTERPOLATE_BILINEAR)
+		out.blit_rect(part, Rect2i(0, 0, part.get_width(), part.get_height()), Vector2i(x0, 0))
+	return out
+
+
 static func _set_picture(path: String, mip := false) -> Array:
 	path = path.simplify_path()          # (every shot names the set from its own folder: film/sh5/../../sets/…)
 	var key := path + ("#mip" if mip else "")
