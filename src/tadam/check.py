@@ -280,6 +280,8 @@ class _Run:
         problems = []
         if not isinstance(st.get("background"), str):
             problems.append("'background' (the room's picture) is missing")
+        if "name" in st and not isinstance(st["name"], str):
+            problems.append("'name' must be a plain string (the server refuses {\"ru\": ...} here)")
         fl = st.get("floor", 0.86)
         if not isinstance(fl, (int, float)) or not 0 < fl <= 1:
             problems.append("'floor' must be a share of the height (0..1)")
