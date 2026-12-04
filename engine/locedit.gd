@@ -82,6 +82,14 @@ func page() -> Control:
 	col.add_child(ws._line("Зум", ws._slider(1.0, 2.6, float(ws.loc_view["zoom"]), "×%.2f", func(v: float) -> void:
 		ws.loc_view["zoom"] = v
 		_aim(0.0))))
+	# the size of the place against the heroes (set.json "scale"): the stage is made again with it
+	var sz := HBoxContainer.new()
+	sz.add_theme_constant_override("separation", 8)
+	var now: float = float(ws.loc_scale.get(loc["id"], loc.get("scene", {}).get("scale", 1.0)))
+	sz.add_child(ws._btn("Меньше", func() -> void: _place_size(now - 0.05)))
+	sz.add_child(ws._btn("Больше", func() -> void: _place_size(now + 0.05)))
+	sz.add_child(ws._note("×%.2f — чем меньше, тем крупнее герои в этом месте" % now, 16))
+	col.add_child(ws._line("Размер места", sz))
 	col.add_child(ws._note("Предметы", 18))
 	_list = HFlowContainer.new()
 	_list.add_theme_constant_override("h_separation", 6)
@@ -359,8 +367,16 @@ func _depth(by: float) -> void:
 
 # ----------------------------------------------------------------------------- saving
 
+## The place made bigger or smaller against the heroes (kept until saved, as a moved piece is).
+func _place_size(v: float) -> void:
+	ws.loc_scale[loc["id"]] = snappedf(clampf(v, 0.4, 1.6), 0.01)
+	ws._log("location", "размер места ×%.2f" % ws.loc_scale[loc["id"]])
+	ws._reload()
+
+
 func save() -> void:
-	if loc.is_empty() or _edits().is_empty():
+	var sized: bool = ws.loc_scale.has(loc.get("id", ""))
+	if loc.is_empty() or (_edits().is_empty() and not sized):
 		ws._say("Нечего сохранять: предметы не двигали.")
 		return
 	var path: String = str(loc.get("dir", "")).path_join("set.json")
@@ -378,6 +394,8 @@ func save() -> void:
 		var bk := FileAccess.open(path + ".bak", FileAccess.WRITE)
 		bk.store_string(text)
 		bk.close()
+	if sized:
+		st["scale"] = ws.loc_scale[loc["id"]]
 	var n := 0
 	for p: Dictionary in st.get("pieces", []):
 		var pid := str(p.get("id", ""))
@@ -391,7 +409,7 @@ func save() -> void:
 	out.store_string(JSON.stringify(st, " ", false) + "\n")
 	out.close()
 	ws._log("location", "локация «%s»: сохранено предметов %d" % [str(loc.get("title", loc["id"])), n])
-	ws._say("Готово: в «%s» записаны места %d предм. (%s). Фильмы с этой локацией возьмут их; прежняя версия — set.json.bak." % [str(loc.get("title", loc["id"])), n, ", ".join(_edits().keys())])
+	ws._say("Готово: в «%s» записаны места %d предм. (%s)%s. Фильмы с этой локацией возьмут их; прежняя версия — set.json.bak." % [str(loc.get("title", loc["id"])), n, ", ".join(_edits().keys()), (" и размер места ×%.2f" % ws.loc_scale[loc["id"]]) if sized else ""])
 	_edits().clear()
 	_show_info()
 	_draw_strip()

@@ -82,6 +82,7 @@ static var tab := 0                 # 0 actions, 1 poses, 2 the location
 static var location := ""           # the LOCATION the heroes stand in (a set of the world: cfg.locations), "" = the bare floor
 static var loc_view := {"x": 0.5, "y": 0.55, "zoom": 1.0}   # «Локация» mode: where the camera looks (shares, times the widest)
 static var loc_sel := ""            # «Локация» mode: the chosen piece
+static var loc_scale := {}          # «Локация» mode: location id -> its size against the heroes (set.json "scale"), as set here
 static var loc_edits := {}          # «Локация» mode: location id -> {piece id -> its set.json piece, moved}, until saved
 var _locedit = null                   # the «Локация» mode (engine/locedit.gd)
 var _wide := false                    # the location is wider than the stage (a ring): the camera is on in every mode
@@ -212,13 +213,16 @@ func _ready() -> void:
 		location = ""
 	else:
 		var part: Dictionary = loc.get("scene", {})
+		if loc_scale.has(location):
+			part = part.duplicate()
+			part["scale"] = loc_scale[location]
 		# a WIDE location (a ring, a long street): its world is as wide as its picture. The heroes stand where the
 		# camera of the «Локация» mode looks, as close together as on the bare floor (their x was laid out for 720)
 		if str(part.get("world", "")) == "picture" and part.has("background"):
 			var got := _set_picture(_scene_file(str(part["background"])))
 			if not got.is_empty():
 				var img: Image = got[0]
-				var ww: float = SIZE.y * img.get_width() / img.get_height()
+				var ww: float = SIZE.y * clampf(float(part.get("scale", 1.0)), 0.5, 4.0) * img.get_width() / img.get_height()
 				if ww > SIZE.x * 1.05:
 					_wide = true
 					for a: Dictionary in acts:

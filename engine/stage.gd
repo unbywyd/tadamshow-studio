@@ -12,6 +12,12 @@ extends Node2D
 ##   "tint": [0.8, 0.88, 1.0]          colour of the light on the actors (optional)
 ##   "world": "picture"                the world is the whole background picture (a wide one gives room to walk and
 ##                                     for a 16:9 picture); without it the world is 720 x 1280, the picture cropped to it
+##   "scale": 0.7                      with "world": "picture": how big the PLACE is against the heroes — its picture is
+##                                     this many stage heights tall (1 = as tall as the frame). A ring painted floor to
+##                                     ceiling shows a lot of the place: it wants less than 1, or its heroes look like
+##                                     dolls in it (the camera then sees a part of its height, heroes bigger in it).
+##                                     The heroes and the things in their hands keep their own size; walls, furniture,
+##                                     points (shares of the picture) go with the picture.
 ##   "wrap": true                      with "world": "picture": a RING — the picture is every wall of the place round,
 ##                                     its left edge meeting its right; the camera goes round it with no end (over the
 ##                                     seam the short way), heroes and pieces are drawn where they are nearest it, and
@@ -339,7 +345,6 @@ func _ready() -> void:
 	Puppet.hand_style = "" if hs == "drawn" else hs
 	VideoHead.loop = bool(spec.get("clip_loop", true))
 	seconds = seconds_arg if seconds_arg > 0.0 else float(spec.get("seconds", 10.0))
-	floor_y = SIZE.y * float(spec.get("floor", 0.86))
 	var bg_image: Image = null
 	var bg_tex: ImageTexture = null
 	if spec.has("background"):
@@ -348,8 +353,10 @@ func _ready() -> void:
 			bg_image = got[0]
 			bg_tex = got[1]
 	if bg_image != null and spec.get("world", "") == "picture":
-		world = Vector2(roundf(SIZE.y * bg_image.get_width() / bg_image.get_height()), SIZE.y)
+		var tall: float = SIZE.y * clampf(float(spec.get("scale", 1.0)), 0.5, 4.0)
+		world = Vector2(roundf(tall * bg_image.get_width() / bg_image.get_height()), roundf(tall))
 		wrap = bool(spec.get("wrap", false))
+	floor_y = world.y * float(spec.get("floor", 0.86))       # (a share of the world's height: of the place)
 	space = Space.new()
 	space.setup(spec, world, floor_y)
 	camera = Cam.new()
@@ -982,7 +989,7 @@ func _command(line: Dictionary) -> void:
 			params["speed"] = kb
 		if line.has("_seat"):
 			# the seat's height on the screen, in this hero's leg lengths where it stands
-			params["height"] = float(points[line["_seat"]]["seat"]) * SIZE.y / space.scale_at(a.z) / a.leg
+			params["height"] = float(points[line["_seat"]]["seat"]) * world.y / space.scale_at(a.z) / a.leg
 			if OS.has_environment("STAGE_DEBUG"):
 				print("SEAT %s height=%.2f legs, hem=%.2f legs, leg=%.0f" % [a.id, params["height"], (floor_y - a.motion._rest_low.get("pelvis", floor_y)) / a.leg, a.leg])
 		# an action about a thing ("item"): the one in the hero's hands, unless the line names another
@@ -1879,7 +1886,7 @@ func _ground_place(def: Dictionary, may_y := true) -> Vector2:
 	elif def.has("depth"):
 		z = space.z_of_share(float(def["depth"]))
 	elif may_y and def.has("y"):
-		z = space.ground_of(Vector2(sx, SIZE.y * float(def["y"]))).y
+		z = space.ground_of(Vector2(sx, world.y * float(def["y"]))).y
 	return Vector2(space.frame_x(sx, z), z)
 
 
