@@ -43,7 +43,7 @@
      "on": "fret"
     },
     "contact": true,
-    "elbow": "up",
+    "elbow": "down",
     "look": "fret"
    },
    "head": -4
@@ -89,7 +89,7 @@
      "rate": 0.5
     },
     "contact": true,
-    "elbow": "up",
+    "elbow": "down",
     "look": "fret"
    },
    "head": {
@@ -121,7 +121,7 @@
      "on": "fret"
     },
     "contact": true,
-    "elbow": "up",
+    "elbow": "down",
     "look": "fret"
    },
    "head": "rest",

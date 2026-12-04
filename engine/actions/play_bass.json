@@ -43,7 +43,7 @@
     "elbow": 110,
     "shoulder": -0.03,
     "wrist": -79,
-    "look": "relaxed"
+    "look": "fret"
    },
    "head": -6
   },
@@ -83,7 +83,7 @@
      "amp": 10,
      "rate": 2
     },
-    "look": "relaxed"
+    "look": "fret"
    },
    "head": {
     "base": -6,
@@ -108,8 +108,21 @@
   {
    "name": "return",
    "time": 0.45,
-   "arm_l": "rest",
-   "arm_r": "rest",
+   "arm_l": {
+    "raise": -31,
+    "elbow": -9,
+    "wrist": 59,
+    "look": "palm",
+    "contact": true,
+    "hand_front": true
+   },
+   "arm_r": {
+    "raise": 5,
+    "elbow": 110,
+    "shoulder": -0.03,
+    "wrist": -79,
+    "look": "fret"
+   },
    "head": "rest",
    "legs": "rest"
   }

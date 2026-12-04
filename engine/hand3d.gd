@@ -9,6 +9,9 @@ const W := 380                    # the picture at scale 1, px (the hand is draw
 const H := 380
 const PPM := 900.0                # px per metre of the model at scale 1
 const WRIST_Y := 190.0            # the wrist this far below the top of the picture, px at scale 1
+static var CAP_SCALE: Vector3 = (func() -> Vector3:
+	var e := OS.get_environment("TADAM_CAP").split(",")
+	return Vector3(float(e[0]), float(e[1]), float(e[2])) if e.size() == 3 else Vector3(1.0, 0.62, 0.45)).call()
 const WRIST_W := 0.065            # the model's wrist width, metres (its cuff, for the sleeve rule)
 
 const FINGERS := {
@@ -50,8 +53,22 @@ const POSES := {
 	"edge_back": {"roll": 90},
 	# the hand on an instrument's neck (the owner, 04.12): the fingers curled over the neck and coming at us, so the
 	# hand is seen end on - the knuckles and the fingertips, the wrist behind them (no place where it meets the sleeve)
-	"fret": {"roll": 0, "pitch": 70, "index": [55, 60, 30], "middle": [55, 60, 30], "ring": [60, 60, 30], "pinky": [65, 60, 30], "thumb": [20, 20, 10]},
+	# (the owner's photo: the back of the hand to us, upright, the fingers bent over at the middle joints)
+	"fret": {"roll": 0, "pitch": 12, "index": [12, 100, 40], "middle": [12, 100, 40], "ring": [15, 100, 40], "pinky": [18, 100, 40], "thumb": [50, 50, 30]},
 }
+
+## the looks: POSES and the hands made in the master's «Кисть» (engine/hands/3d/poses.json: {name: pose}; a pose made
+## there carries "free": true - exactly as made, no automatic turns)
+static var LOOKS: Dictionary = (func() -> Dictionary:
+	var all: Dictionary = POSES.duplicate()
+	for path: String in ["res://hands/3d/poses.json", "user://hands/poses.json"]:
+		if FileAccess.file_exists(path):
+			var got: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+			if got is Dictionary:
+				for k: String in got:
+					if got[k] is Dictionary:
+						all[k] = got[k]
+	return all).call()
 
 static var _scenes: Dictionary = {}      # path -> the loaded glTF state (one load per file)
 
@@ -63,6 +80,7 @@ var rest: Dictionary = {}
 var k := 1.0
 static var DEBUG := OS.get_environment("TADAM_HAND_DEBUG") == "1"   # (every pose printed)
 var look := "?"
+var custom: Dictionary = {}     # the master's «Кисть»: a pose being made, over whatever look the hero asks for
 var across := false            # (a hand across the body, on the chest: its back to us)
 var hanging := false           # (a hand hanging down: a look with hang_roll takes it)
 var screen_rot := 0.0          # the hand's rotation on the screen (rad), for a thumb that points up
@@ -105,6 +123,16 @@ func _init(left: bool, scale_k: float) -> void:
 			m.visible = false                         # (a helper sphere in the file)
 		else:
 			m.material_override = mat
+	# the glove's end at the wrist is ROUND, not the model's cut (the owner, 04.12: a hand over a thing - a pipe, a
+	# neck - showed the flat cut where it leaves the sleeve): a flattened ball on the wrist closes it
+	var cap := MeshInstance3D.new()
+	var ball := SphereMesh.new()
+	ball.radius = WRIST_W * 0.5
+	ball.height = WRIST_W
+	cap.mesh = ball
+	cap.material_override = mat
+	hand.add_child(cap)
+	cap.transform = Transform3D(w.basis.orthonormalized(), w.origin) * Transform3D(Basis.from_scale(CAP_SCALE), Vector3.ZERO)
 	var light := DirectionalLight3D.new()
 	vp.add_child(light)
 	light.look_at_from_position(back * 1.0 + Vector3(0, 0.8, 0.5), Vector3.ZERO, Vector3.UP)
@@ -141,20 +169,27 @@ func set_pose(name: String) -> void:
 	if name == look:
 		return
 	look = name
-	_apply(POSES.get(name, POSES[""]))
+	if custom.is_empty():
+		_apply(LOOKS.get(name, POSES[""]))
+
+## The master's «Кисть»: this pose now, whatever look the hero asks for; {} gives the hand back to its look.
+func set_custom(p: Dictionary) -> void:
+	custom = p
+	_apply(p if not p.is_empty() else LOOKS.get(look, POSES[""]))
 
 ## The hand's rotation on the screen changed (rad): a thumb that points up is re-aimed.
 func set_screen_rot(r: float) -> void:
 	if absf(wrapf(r - screen_rot, -PI, PI)) < 0.03:
 		return
 	screen_rot = r
-	_apply(POSES.get(look, POSES[""]))
+	_apply(custom if not custom.is_empty() else LOOKS.get(look, POSES[""]))
 
 func _apply(p: Dictionary) -> void:
 	var roll := float(p.get("roll", 0))
+	var free: bool = bool(p.get("free", false))     # (made in «Кисть»: as made, none of the automatic turns)
 	# a thumbs up shows its curled fingers to us, the thumb on top - the classic «класс» (the owner, 28.11); only a
 	# hanging hand goes edge on (hang_roll)
-	if p.has("hang_roll"):
+	if p.has("hang_roll") and not free:
 		# a hand hanging down can't keep a turn the wrist doesn't have (the owner, 28.11, pinch on a hanging arm:
 		# «так руки не могут выворачиваться наружу»): it goes edge on, as at attention
 		var down := Vector2(0.0, 1.0).rotated(screen_rot).y
@@ -170,7 +205,7 @@ func _apply(p: Dictionary) -> void:
 		# plain fist edge on, the thumb over it
 		p = POSES["fist_side"]
 		roll = float(p.get("roll", 0))
-	if not hanging:
+	if not hanging and not free:
 		# a hand across the body (it points toward the middle, on the chest): the palm faces the body, so we see its
 		# back, whatever the gesture (the owner, 28.11: «на груди всегда тыльная»)
 		var inward := Vector2(0.0, 1.0).rotated(screen_rot).x * (-1.0 if mirror_roll else 1.0)
@@ -191,6 +226,7 @@ func _apply(p: Dictionary) -> void:
 		print("H3D %d %s look=%s roll=%.0f rot=%.2f hang=%s across=%s" % [Engine.get_process_frames(), name, look, roll, screen_rot, hanging, across])
 	# "pitch": the fingers come toward us (deg), about the picture's level axis
 	var pitch := deg_to_rad(float(p.get("pitch", 0)))
+	tilt += deg_to_rad(float(p.get("turn", 0)))     # "turn": the hand turned in the picture's plane (deg)
 	pivot.basis = Basis(view_axis, tilt) * Basis(cam_right, pitch) * Basis(Vector3.UP, deg_to_rad(-roll if mirror_roll else roll))
 	for f: String in FINGERS:
 		var chain: Array = FINGERS[f]
@@ -266,7 +302,7 @@ func _apply(p: Dictionary) -> void:
 					g[j].basis = g[j].basis * Basis.from_scale(sc)
 		# fingers drawn together: each turns toward the middle finger about the palm's normal at its knuckle
 		var tog: float = float(p.get("together", 0.0))
-		if tog > 0.0 and f in ["index", "ring", "pinky"]:
+		if tog != 0.0 and f in ["index", "ring", "pinky"]:     # (below 0: spread apart)
 			var mid: Transform3D = rest["middle-finger-phalanx-proximal"]
 			var base: Transform3D = g[1]
 			var dir_f: Vector3 = (g[chain.size() - 1].origin - base.origin).normalized()

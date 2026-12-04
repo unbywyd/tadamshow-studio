@@ -568,7 +568,7 @@ func _hand_3d(p: Part, part_name: String) -> bool:
 	var tex: Texture2D = h.texture()
 	var pos: Vector2 = -h.wrist_px()
 	p.skins.clear()
-	for look: String in HAND3D.POSES:
+	for look: String in HAND3D.LOOKS:
 		p.skins[look] = {"texture": tex, "position": pos}
 	p.skin = ""
 	p.sprite.texture = tex

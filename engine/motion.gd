@@ -401,7 +401,7 @@ func _look_now(r: Run, v: Variant) -> String:
 
 ## The drawing a hand shows for a "look": its own drawing of it if it has one, else the back of the hand.
 func _skin_of(hand: String, look: String) -> String:
-	var v: String = SKIN_OF.get(look, "")
+	var v: String = SKIN_OF.get(look, look)      # (a hand made in the master's «Кисть» goes by its own name)
 	return v if puppet.parts.has(hand) and (puppet.parts[hand] as Object).skins.has(v) else ""
 
 

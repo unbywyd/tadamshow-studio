@@ -87,6 +87,11 @@ static var pair_edit := 0           # a pair: whose pose the dots change (0 the 
 static var pair_pose: Array = [{}, {}]   # a pair: the pose of each (pose_now is the edited one's)
 static var tab := 0                 # 0 actions, 1 poses, 2 the location
 static var location := ""           # the LOCATION the heroes stand in (a set of the world: cfg.locations), "" = the bare floor
+## the master's «Кисть»: the hand being made, by arm ({arm: pose}), and the camera on it (0 = as it was)
+static var hand_custom: Dictionary = {}     # (static: kept when the stage is made again)
+static var hand_arm := "arm_r"
+static var hand_cam := 0.0
+var _hand_done := false
 static var loc_view := {"x": 0.5, "y": 0.55, "zoom": 1.0}   # «Локация» mode: where the camera looks (shares, times the widest)
 static var loc_sel := ""            # «Локация» mode: the chosen piece
 static var loc_scale := {}          # «Локация» mode: location id -> its size against the heroes (set.json "scale"), as set here
@@ -261,7 +266,7 @@ func _ready() -> void:
 	# the window's base is the stage AND the panel: a narrower window shrinks both, a wider one widens the panel
 	get_tree().root.content_scale_size = Vector2i(int(SIZE.x + (0.0 if no_panel else PANEL_W)), int(SIZE.y))
 	# (the «Локация» mode looks through the camera; so does every mode in a wide location: the heroes kept in view)
-	camera_on = (tab == 2 and location != "") or _wide
+	camera_on = (tab == 2 and location != "") or _wide or hand_cam > 0.0
 	super._ready()
 	set_physics_process(true)
 	_pair_order()
@@ -615,6 +620,9 @@ func _physics_process(delta: float) -> void:
 		while _steps_wanted > 0:
 			_steps_wanted -= 1
 			_one_step(delta)
+		if hand_cam > 0.0 and camera != null and camera.on:
+			_camera_step()                     # («Кисть»: the camera goes to the hand on a paused stage too)
+			_place_layers()
 		return
 	_acc += speed
 	while _acc >= 1.0:
@@ -661,6 +669,14 @@ func _process(delta: float) -> void:
 		_dots.queue_redraw()
 	if _wide and tab != 2:
 		_cam_line = {"camera": "wide"}             # (the heroes in view)
+	if not _hand_done and not hand_custom.is_empty() and not actors.is_empty():
+		_hand_done = true
+		_hand_apply()
+	if hand_cam > 0.0 and tab != 2 and _main() != null:
+		var hp: Object = _main().puppet.parts.get("hand_r" if hand_arm == "arm_r" else "hand_l")
+		if hp != null:
+			var at: Vector2 = hp.node.global_position
+			_cam_line = {"camera": "wide", "x": at.x / world.x, "y": at.y / world.y, "zoom": hand_cam}
 	if tab == 2 and _locedit != null:
 		_locedit.step(delta)
 		if camera != null and camera.on:
@@ -3444,6 +3460,15 @@ func _write_state() -> void:
 
 
 ## WHAT IS CHOSEN NOW: the window's state as the page and Claude see it (state.json, window.tadamNow).
+## «Кисть»: the hands being made onto every hero in view (again after a reload: new puppets).
+func _hand_apply() -> void:
+	for a: Actor in actors.values():
+		for arm: String in ["arm_r", "arm_l"]:
+			var hp: Object = a.puppet.parts.get("hand_r" if arm == "arm_r" else "hand_l")
+			if hp != null and hp.h3d != null:
+				hp.h3d.set_custom(hand_custom.get(arm, {}))
+
+
 func state() -> Dictionary:
 	var a := _main()
 	var st := {"world": cfg.get("world", ""), "world_title": cfg.get("world_title", ""), "location": location, "location_piece": loc_sel, "location_unsaved": loc_edits.get(location, {}).keys(), "hero": hero_id, "row": row, "partner": partner_id if row == "pair" else "", "pair_edit": pair_edit, "tab": ["mechanics", "poses", "location"][tab], "action": chosen, "side": _side, "elbow": _elbow_say,
@@ -3466,6 +3491,7 @@ func state() -> Dictionary:
 	st["proof"] = (cfg.get("proof", []) as Array).map(func(h: Dictionary) -> String: return str(h.get("id", "")))
 	st["proof_pick"] = proof_pick
 	st["core"] = bool(cfg.get("core", false))
+	st["hand"] = {"arm": hand_arm, "cam": hand_cam, "custom": hand_custom, "looks": HAND3D_GD.LOOKS}
 	var ltitles := {}
 	for l: Dictionary in cfg.get("locations", []):
 		ltitles[str(l.get("id", ""))] = str(l.get("title", l.get("id", "")))
@@ -3884,5 +3910,33 @@ func run(line: String) -> void:
 			print("SIZES visible=%s panel=%s min=%s" % [get_viewport().get_visible_rect().size, _panel_bg.size, _panel_bg.get_combined_minimum_size()])
 		"shot":                        # shot:<file>: the window as it is drawn once what came before has played (20 frames)
 			_shots.append([":".join(bits.slice(1)), Engine.get_process_frames() + 20])
+		"hand":                        # hand:<arm_r|arm_l>:<k=v;k=v…> / hand:<arm>:off: «Кисть» - the 3D hand posed so
+			# on every hero in view (roll, pitch, turn: deg; index…thumb: three bends a/b/c; together: -1..1)
+			hand_arm = bits[1]
+			if bits.size() < 3 or bits[2] == "off":
+				hand_custom.erase(bits[1])
+			else:
+				var pose := {"free": true}
+				for kv: String in bits[2].split(";"):
+					var two := kv.split("=")
+					if two.size() != 2:
+						continue
+					if two[0] in ["index", "middle", "ring", "pinky", "thumb"]:
+						pose[two[0]] = Array(two[1].split("/")).map(func(x: String) -> float: return float(x))
+					else:
+						pose[two[0]] = float(two[1])
+				hand_custom[bits[1]] = pose
+			_hand_apply()
+		"hcam":                        # hcam:<zoom> (0 = off): the camera on the hand being made
+			hand_cam = float(bits[1]) if bits.size() > 1 else 0.0
+			if bits.size() > 2:
+				hand_arm = bits[2]
+			# the camera switched on / off as it is (no new stage: a paused action stays where it is)
+			var want_on: bool = (tab == 2 and location != "") or _wide or hand_cam > 0.0
+			if camera != null and camera.on != want_on:
+				camera.on = want_on
+				camera.screen = _picture() if want_on else world
+				if not want_on:
+					_cam_line = {"camera": "wide"}
 		"quit":                        # quit: once the shots asked for are taken
 			_quit_after_shots = true
