@@ -25,6 +25,8 @@ extends "res://stage.gd"
 
 const MotionScript := preload("res://motion.gd")
 const LocEdit := preload("res://locedit.gd")
+## A version an action keeps for the scenes that used it («Только для новых», docs/master-mode-tz.md 7): <id>__v<N>.
+static var _VERSION := RegEx.create_from_string("__v[0-9]+$")
 const GROUP_TITLES := {"pose": "Позы", "gesture": "Жесты", "body": "Тело", "move": "Перемещение", "feeling": "Чувства",
 	"dance": "Танцы", "item": "С предметами", "fight": "Драка", "silly": "Дурачества", "music": "Музыка", "two": "Вдвоём"}
 const LOOKS := ["auto", "palm", "back", "edge", "fist", "fist_knuckles", "fist_side", "fist_palm", "point", "thumb", "shake", "pinch", "ok", "peace", "fist_front", "offer", "edge_back", "relaxed", "palm_out", "shake_palm", "shake_alt", "hang", "level"]
@@ -1394,7 +1396,7 @@ func _fill_tiles() -> void:
 	var by_group := {}
 	for id: String in actions():
 		var a: Dictionary = actions()[id]
-		if id.begins_with("_") or id == "rest":
+		if id.begins_with("_") or id == "rest" or _VERSION.search(id) != null:   # (a kept version: the scenes' own, not offered)
 			continue
 		var title := _title_of(a, id)
 		if q != "" and not (q in id.to_lower() or q in title.to_lower()):
