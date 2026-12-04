@@ -1202,6 +1202,12 @@ func _location_thumb(id: String) -> Texture2D:
 		return null
 	if _thumbs.has(id):
 		return _thumbs[id]
+	var card: String = str(_location_def(id).get("thumb", ""))   # (the kit made a small card: a ring is too big to open)
+	if card != "" and FileAccess.file_exists(card):
+		var small := Image.load_from_file(card)
+		if small != null:
+			_thumbs[id] = ImageTexture.create_from_image(small)
+			return _thumbs[id]
 	var bg: String = str(_location_def(id).get("scene", {}).get("background", ""))
 	var got := _set_picture(_scene_file(bg)) if bg != "" else []
 	if got.is_empty():

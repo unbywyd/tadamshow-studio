@@ -152,8 +152,35 @@ def locations(root: Path | str | None) -> list[dict]:
         st, _ = read_json(w.set_dir(slug) / "set.json")
         name = st.get("name") if isinstance(st, dict) else None
         title = name.get("ru") or name.get("en") if isinstance(name, dict) else name
-        out.append({"id": slug, "title": str(title or slug), "dir": w.set_dir(slug).resolve().as_posix(), "scene": part})
+        out.append({"id": slug, "title": str(title or slug), "dir": w.set_dir(slug).resolve().as_posix(), "scene": part,
+                    "thumb": _thumb(Path(root), slug, Path(str(part["background"])))})
     return out
+
+
+def _thumb(root: Path, slug: str, picture: Path) -> str:
+    """A small card picture of a location for the window's chooser (its middle, 160 px wide), made once and again only
+    when the picture changes: a ring's picture is 15360 px wide, too slow to open just for a card. "" when none."""
+    try:
+        stat = picture.stat()
+    except OSError:
+        return ""
+    out = state_dir(root) / "thumbs" / f"{slug}-{int(stat.st_mtime)}-{stat.st_size}.png"
+    if out.exists():
+        return out.resolve().as_posix()
+    try:
+        from PIL import Image
+        with Image.open(picture) as im:
+            w, h = im.size
+            cw = min(w, int(h * 1.6))
+            card = im.crop(((w - cw) // 2, 0, (w - cw) // 2 + cw, h)).convert("RGB")
+            card = card.resize((160, max(1, round(160 * h / cw))), Image.LANCZOS)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        for old in out.parent.glob(f"{slug}-*.png"):
+            old.unlink()
+        card.save(out)
+        return out.resolve().as_posix()
+    except Exception:
+        return ""
 
 
 def world_entry(root: Path | str, core: bool = False) -> dict:
