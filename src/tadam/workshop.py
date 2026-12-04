@@ -263,6 +263,31 @@ def ask(root: Path | str, do: str, wait: float = 6.0, **more) -> dict:
     raise WorkshopError("the workshop window did not answer: is it open (and on the «Позы» tab for a fix)?")
 
 
+def run(root: Path | str, cmds: list[str], wait: float = 20.0) -> dict:
+    """Commands of the workshop's language (docs/master-mode-tz.md 4) to the open window, in order; once it has run
+    them (a command that makes the stage again: the rest after it, on the new stage) its state and the events they
+    gave: {"state": .., "events": [..]}."""
+    d = state_dir(root)
+    ev = d / "events.jsonl"
+    seen = len(ev.read_text(encoding="utf-8").splitlines()) if ev.is_file() else 0
+    ask(root, "run", wait=wait, cmds=[str(c) for c in cmds])
+    # (the commands after one that rebuilt the stage run on the new stage: the window says "busy" until they have)
+    end, calm = time.monotonic() + wait, 0
+    while time.monotonic() < end and calm < 2:
+        time.sleep(0.3)
+        now, _ = read_json(d / "state.json")
+        calm = calm + 1 if isinstance(now, dict) and not now.get("busy", False) else 0
+    st, _ = read_json(d / "state.json")
+    lines = ev.read_text(encoding="utf-8").splitlines() if ev.is_file() else []
+    events = []
+    for line in lines[seen:]:
+        try:
+            events.append(json.loads(line))
+        except ValueError:
+            pass
+    return {"state": st if isinstance(st, dict) else {}, "events": events}
+
+
 # ------------------------------------------------------------------------------------------------ from poses
 
 def _v(a) -> tuple[float, float]:

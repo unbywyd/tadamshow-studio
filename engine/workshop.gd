@@ -76,6 +76,8 @@ static var hero_id := ""            # (in a pair: the one on the left, who leads
 static var partner_id := ""         # a pair: the one on the right
 static var pair_x: Array = [0.37, 0.63]   # a pair: where each stands, a share of the stage's width (dragged by
                                     # the handle under its feet, or the «Расстояние» slider)
+static var _queued: Array = []        # commands still to run once the stage made again by one of them is up
+static var no_panel := false         # the window is the stage alone (a page draws the controls: cfg "panel": false / --no-panel)
 static var pair_depth: Array = [0.0, 0.0]   # a pair: how far back each stands (a share of the ground's depth)
 static var pair_front := 0          # a pair: who is drawn in front where they overlap (0 the left one, 1 the right one)
 static var pair_edit := 0           # a pair: whose pose the dots change (0 the left one, 1 the right one)
@@ -119,6 +121,9 @@ var _hover := ""
 var _sel := -1                      # the pose card being edited
 var _stamp := ""
 var _poll := 0.0
+var _quit_after_shots := false
+var _shots: Array = []                # [file, the frame to take it at]: shots asked for, waiting for the stage to play
+var _reloading := false               # this stage is being made again (_reload): commands wait for the new one
 var _dirty_state := true
 
 var _status: Label
@@ -176,6 +181,10 @@ func _ready() -> void:
 		cfg = parsed if parsed is Dictionary else {}
 		hero_id = str(cfg.get("hero", ""))
 		location = str(cfg.get("location", ""))
+		no_panel = not bool(cfg.get("panel", true)) or "--no-panel" in OS.get_cmdline_user_args() or OS.has_feature("web")
+		var ev_dir: String = str(cfg.get("state_dir", ""))
+		if ev_dir != "" and FileAccess.file_exists(ev_dir.path_join("events.jsonl")):
+			DirAccess.remove_absolute(ev_dir.path_join("events.jsonl"))     # (the events of this window only)
 		if cfg.get("actions_dir", "") != "":
 			world_actions_dir = str(cfg["actions_dir"])
 			_actions.clear()
@@ -242,12 +251,19 @@ func _ready() -> void:
 				ps.append(ed.get(str(p.get("id", "")), p))
 			preset["pieces"] = ps
 	# the window's base is the stage AND the panel: a narrower window shrinks both, a wider one widens the panel
-	get_tree().root.content_scale_size = Vector2i(int(SIZE.x + PANEL_W), int(SIZE.y))
+	get_tree().root.content_scale_size = Vector2i(int(SIZE.x + (0.0 if no_panel else PANEL_W)), int(SIZE.y))
 	# (the «Локация» mode looks through the camera; so does every mode in a wide location: the heroes kept in view)
 	camera_on = (tab == 2 and location != "") or _wide
 	super._ready()
 	set_physics_process(true)
 	_pair_order()
+	_emit("ready", {"row": row, "location": location, "tab": ["mechanics", "poses", "location"][tab]})
+	if not _queued.is_empty():                  # (the rest of a batch whose command made the stage again)
+		# (after the new stage has stood a moment: drawn, its poses taken, before a shot or a measure of it)
+		get_tree().create_timer(0.5).timeout.connect(func() -> void:
+			var rest := _queued.duplicate()
+			_queued.clear()
+			run_all(rest))
 	var where := "%s|%s|%s|%s" % [str(cfg.get("world", "")), hero_id, row, partner_id if row == "pair" else ""]
 	if where != _logged_where:
 		_log("open" if _logged_where == "" else "hero", "рубрика «%s» · %s" % [str(cfg.get("world_title", "")),
@@ -285,7 +301,7 @@ func _fit_window() -> void:
 	_sized = true
 	var usable := DisplayServer.screen_get_usable_rect()
 	var h := mini(int(usable.size.y * 0.94), 1280)
-	var w := int(h * (SIZE.x + PANEL_W) / SIZE.y)
+	var w := int(h * (SIZE.x + (0.0 if no_panel else PANEL_W)) / SIZE.y)
 	DisplayServer.window_set_size(Vector2i(w, h))
 	DisplayServer.window_set_position(usable.position + (usable.size - Vector2i(w, h)) / 2)
 
@@ -635,6 +651,17 @@ func _process(delta: float) -> void:
 		_cam_line = {"camera": "wide"}             # (the heroes in view)
 	if tab == 2 and _locedit != null:
 		_locedit.step(delta)
+	if not _shots.is_empty() and Engine.get_process_frames() >= int(_shots[0][1]):
+		get_viewport().get_texture().get_image().save_png(str(_shots[0][0]))
+		_shots.pop_front()
+		_dirty_state = true
+	if _quit_after_shots and _shots.is_empty():
+		get_tree().quit()
+	if OS.has_feature("web"):                    # the page's commands (docs/master-mode-tz.md 4)
+		var got: Variant = JSON.parse_string(str(JavaScriptBridge.eval("JSON.stringify((window.tadamCmds || []).splice(0))", true)))
+		if got is Array and not (got as Array).is_empty():
+			run_all(got)
+			_dirty_state = true
 	_poll += delta
 	if _poll >= 0.4:
 		_poll = 0.0
@@ -881,6 +908,7 @@ func _fit_panel() -> void:
 func _build_panel() -> void:
 	var layer := CanvasLayer.new()
 	layer.layer = 120                  # (over the scene's colour grade and vignette, 50 and 60: the panel stays clear)
+	layer.visible = not no_panel       # (a page draws the controls: the panel is made, unseen, its state kept)
 	add_child(layer)
 	var bg := PanelContainer.new()
 	bg.position = Vector2(SIZE.x, 0)
@@ -1239,6 +1267,7 @@ func _location_def(id: String) -> Dictionary:
 
 
 func _show_mode(i: int) -> void:
+	_emit("mode", {"tab": ["mechanics", "poses", "location"][clampi(i, 0, 2)]})
 	if ((i == 2 and location != "") or _wide) != camera_on:
 		tab = i                                   # (the camera comes on or goes off: the scene is made again)
 		_reload()
@@ -1661,6 +1690,7 @@ func _fill_poses() -> void:
 func _build_clock() -> void:
 	var layer := CanvasLayer.new()
 	layer.layer = 121
+	layer.visible = not no_panel
 	add_child(layer)
 	_below = ColorRect.new()              # (the floor goes on under the stage when the window is taller)
 	_below.color = C_CONTROL
@@ -1709,6 +1739,7 @@ func _say(text: String) -> void:
 
 
 func _reload() -> void:
+	_reloading = true
 	_save_poses()
 	get_tree().reload_current_scene()
 
@@ -2901,6 +2932,7 @@ func _save_action() -> void:
 	reload_actions()
 	_stamp = _actions_stamp()
 	_fill_tiles()
+	_emit("saved", {"kind": "action", "id": id})
 	_say("Сохранено: «%s» (%s).%s" % [title if title != "" else id, id, " Общая библиотека: изменится во всех мирах после выпуска." if core else " Оно уже в списке действий."])
 
 
@@ -2947,6 +2979,7 @@ func _save_pair(id: String, title: String, dir: String, core: bool) -> void:
 	reload_actions()
 	_stamp = _actions_stamp()
 	_fill_tiles()
+	_emit("saved", {"kind": "pair", "id": id, "partner": id_b})
 	_say("Сохранено для двоих: «%s» (%s и %s). В «Смотреть действия» левый начнёт, правый ответит." % [name, id, id_b])
 
 
@@ -3084,6 +3117,7 @@ func _dots_mouse(event: InputEvent, a: Actor, m: Vector2) -> bool:
 				_drag_off = _dot_points(a)[k] - m
 				return true
 			if not e.pressed and _drag != "":
+				_emit("pose", {"dot": _drag, "who": a.id, "pose": _in_angles(pose_now, a)})
 				_drag = ""
 				return true
 			return false
@@ -3337,6 +3371,8 @@ func _watch_files() -> void:
 					if actions().has(str(c.get("action", ""))):
 						_show_mode(0)
 						_pick_action(str(c["action"]))
+				"run":                       # {"do": "run", "cmds": ["loc:barn_ring", "layer:arm_r:partner"]}
+					run_all(c.get("cmds", []))
 			_dirty_state = true
 
 
@@ -3366,17 +3402,55 @@ func _save_poses() -> void:
 ## What is chosen now, for Claude: .tadam/workshop/state.json.
 func _write_state() -> void:
 	_dirty_state = false
+	var st := state()
+	if OS.has_feature("web"):                    # (the page reads it: docs/master-mode-tz.md 4)
+		JavaScriptBridge.eval("window.tadamNow = %s" % JSON.stringify(st), true)
+		return
 	var dir: String = str(cfg.get("state_dir", ""))
 	if dir == "":
 		return
 	DirAccess.make_dir_recursive_absolute(dir)
+	var f := FileAccess.open(dir.path_join("state.json"), FileAccess.WRITE)
+	f.store_string(JSON.stringify(st, " ", false) + "\n")
+	f.close()
+
+
+## WHAT IS CHOSEN NOW: the window's state as the page and Claude see it (state.json, window.tadamNow).
+func state() -> Dictionary:
 	var a := _main()
 	var st := {"world": cfg.get("world", ""), "world_title": cfg.get("world_title", ""), "location": location, "location_piece": loc_sel, "location_unsaved": loc_edits.get(location, {}).keys(), "hero": hero_id, "row": row, "partner": partner_id if row == "pair" else "", "pair_edit": pair_edit, "tab": ["mechanics", "poses", "location"][tab], "action": chosen, "side": _side, "elbow": _elbow_say,
 		"view": a.view if a != null else "front", "pose": pose_now, "poses": poses.size(), "pose_selected": _sel + 1,
 		"cmd_seen": _cmd_seen, "at": Time.get_datetime_string_from_system(false, true)}
-	var f := FileAccess.open(dir.path_join("state.json"), FileAccess.WRITE)
-	f.store_string(JSON.stringify(st, " ", false) + "\n")
+	st["busy"] = _reloading or not _queued.is_empty() or not _shots.is_empty()    # (a batch of commands still under way)
+	st["pair_front"] = pair_front
+	st["pair_depth"] = pair_depth
+	st["location_view"] = loc_view
+	st["location_scale"] = loc_scale.get(location, null)
+	st["layers"] = {"whole": _layer_now("whole") if row == "pair" else "", "arm_r": _layer_now("arm_r"), "arm_l": _layer_now("arm_l"), "legs": _layer_now("legs")}
+	st["heroes"] = (cfg.get("heroes", []) as Array).map(func(h: Dictionary) -> String: return str(h.get("id", "")))
+	st["locations"] = (cfg.get("locations", []) as Array).map(func(l: Dictionary) -> String: return str(l.get("id", "")))
+	return st
+
+
+## An EVENT for whoever drives the window (docs/master-mode-tz.md 4): "pose" (a dot let go), "piece" (a piece of the
+## location moved), "saved", "mode", "ready". The page gets it (window.tadamEvent); on a desktop it is a line of
+## <state>/events.jsonl (made empty when the window opens).
+func _emit(name: String, data: Dictionary = {}) -> void:
+	var ev := {"event": name, "data": data, "frame": Engine.get_process_frames()}
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.tadamEvent && window.tadamEvent(%s)" % JSON.stringify(ev), true)
+		return
+	var dir: String = str(cfg.get("state_dir", ""))
+	if dir == "":
+		return
+	var p := dir.path_join("events.jsonl")
+	var f := FileAccess.open(p, FileAccess.READ_WRITE) if FileAccess.file_exists(p) else FileAccess.open(p, FileAccess.WRITE)
+	if f == null:
+		return
+	f.seek_end()
+	f.store_line(JSON.stringify(ev))
 	f.close()
+	_dirty_state = true
 
 
 # ----------------------------------------------------------------------------- checks of the window itself
@@ -3419,163 +3493,181 @@ func _scripted() -> void:
 	for e: Array in _seq:
 		if e[0] != _frames:
 			continue
-		var bits: PackedStringArray = str(e[1]).split(":")
-		match bits[0]:
-			"tab":
-				_show_mode(int(bits[1]))
-			"play":
-				_pick_action(bits[1])
-			"row":                         # row:proof: as the «Один герой / Все герои / Пробные тела» buttons do
-				row = bits[1]
-				_reload()
-			"log":                         # log: open the log; log:<n>: copy its n-th line (0 = all)
-				if bits.size() > 1:
-					_copy_log(int(bits[1]) - 1)
-				else:
-					_log_open = true
-					_log_card.visible = true
-					_fill_log()
-			"over":                        # over:0 / over:1: as the «Впереди» buttons do (who is in front in a pair)
-				pair_front = int(bits[1])
-				_pair_order()
-			"pscroll":                     # pscroll:<px>: the «Из поз» page scrolled down so far
-				_poses_scroll.scroll_vertical = int(bits[1])
-			"layer":                       # layer:<whole|arm_r|arm_l|legs>:<value>: as the «Кто перед кем» buttons do
-				_set_layer(bits[1], bits[2] if bits.size() > 2 else "")
-			"depth":                       # depth:<k>:<share>: as the «План» slider does (a pair)
-				pair_depth[int(bits[1])] = float(bits[2])
-				_reload()
-			"behind":                      # behind:r / behind:l / behind: : an arm behind the other hero
-				for ch: String in ["arm_l", "arm_r"]:
-					if bits.size() > 1 and ch.right(1) in bits[1]:
-						_set_layer(ch, "partner")
-					elif _layer_now(ch) == "partner":
-						_set_layer(ch, "")
-			"front":                       # front:r / front:l / front: : that arm over the other
-				var fv: String = bits[1] if bits.size() > 1 else ""
-				for ch: String in ["arm_l", "arm_r"]:
-					if fv != "" and ch.right(1) == fv:
-						_set_layer(ch, "over")
-					elif _layer_now(ch) == "over":
-						_set_layer(ch, "")
-			"copy":                        # copy:<n> (0 = all): as the «Для ИИ» buttons do
-				_copy_for_ai(int(bits[1]) - 1)
-			"clip":                        # clip:<file>: what the clipboard holds now
-				var cf := FileAccess.open(":".join(bits.slice(1)), FileAccess.WRITE)
-				cf.store_string(DisplayServer.clipboard_get())
-				cf.close()
-			"arm":                         # arm:arm_r:<raise>:<elbow>[:front]: the arm set in angles, as the dots would
-				if not (pose_now.get(bits[1], null) is Dictionary):
-					pose_now[bits[1]] = {}
-				pose_now[bits[1]].erase("at")
-				pose_now[bits[1]]["raise"] = float(bits[2])
-				pose_now[bits[1]]["elbow"] = float(bits[3])
-				if bits.size() > 4 and bits[4] == "front":
-					pose_now[bits[1]]["front"] = true
-				else:
-					pose_now[bits[1]].erase("front")
-				_apply_pose()
-			"dots":                        # dots:0 / dots:1: as the «Точки» button does
-				_dots_on = bits[1] == "1"
-			"look":                        # look:arm_r:edge: as the «Правая кисть» buttons do
-				if _look_rows.has(bits[1]) and LOOKS.has(bits[2]):
-					_pick_look(bits[1], bits[2])
-			"lookgrid":                    # lookgrid:arm_r: as a click on that hand's picture does
-				_look_grid(bits[1])
-			"side":                        # side:left: as the «Рука» buttons do
-				_pick_side(bits[1])
-			"elbow":
-				_pick_elbow(bits[1] if bits.size() > 1 else "")
-			"drag":
-				_drag_to(_edited(), bits[1], Vector2(float(bits[2]), float(bits[3])))
-			"hover":
-				_hover = bits[1]
-			"world":                       # world:<n>: switch to the n-th rubric of the list (0 = the first)
-				_switch_world(cfg["worlds"][int(bits[1])])
-			"press", "move", "release":    # press:x:y: a real mouse event, through the whole input pipeline
-				var at := Vector2(float(bits[1]), float(bits[2]))
-				var ev: InputEventMouse
-				if bits[0] == "move":
-					ev = InputEventMouseMotion.new()
-					(ev as InputEventMouseMotion).button_mask = MOUSE_BUTTON_MASK_LEFT
-				else:
-					ev = InputEventMouseButton.new()
-					(ev as InputEventMouseButton).button_index = MOUSE_BUTTON_LEFT
-					(ev as InputEventMouseButton).pressed = bits[0] == "press"
-				ev.position = get_viewport().get_screen_transform().affine_inverse() * at if false else at
-				ev.global_position = ev.position
-				Input.parse_input_event(ev)
-			"dot":                         # dot:<name>:<file>: where that dot is now
-				var pts2 := _dot_points(_edited())
-				var df := FileAccess.open(":".join(bits.slice(2)), FileAccess.WRITE)
-				df.store_string(JSON.stringify([(pts2[bits[1]] as Vector2).x, (pts2[bits[1]] as Vector2).y]))
-				df.close()
-			"fix":
-				_fix()
-			"still":
-				still = true
-				_set_life()
-			"rest":
-				pose_now = rest_pose()
-				_apply_pose()
-			"lsel":                        # lsel:<piece>: choose a piece of the location (the camera goes to it)
-				_locedit.choose(bits[1], true)
-			"lmove":                       # lmove:<dx>:<dy>: the chosen piece moved (world px)
-				var pn: Dictionary = _piece_nodes[loc_sel]
-				_locedit._move_to(loc_sel, (pn["rect"] as Rect2).position + Vector2(float(bits[1]), float(bits[2])))
-				_locedit._remember(loc_sel)
-			"lscale":                      # lscale:<f>: the chosen piece bigger / smaller
-				_locedit._scale(float(bits[1]))
-			"lcam":                        # lcam:<x share>[:<zoom>]: the camera there at once
-				loc_view["x"] = float(bits[1])
-				if bits.size() > 2:
-					loc_view["zoom"] = float(bits[2])
-				_locedit._aim(0.0)
-			"lround":                      # lround: «Полный круг»
-				_locedit._round = 12.0
-			"lsave":                       # lsave: «Сохранить локацию»
-				_locedit.save()
-			"lpick":                       # lpick[:<words>]: open the locations' chooser (and type in its search)
-				_open_locations()
-				if bits.size() > 1:
-					var fe: LineEdit = (_loc_box.get_child(0).get_child(1) as LineEdit)
-					fe.text = bits[1]
-					fe.text_changed.emit(bits[1])
-			"loc":                         # loc:<id> (loc: = the bare floor): as the «Локация» buttons do
-				location = bits[1] if bits.size() > 1 else ""
-				_reload()
-			"partner":                     # partner:<id>: the one on the right of the pair
-				partner_id = bits[1]
-				_reload()
-			"dx":                          # dx:<share>: how far apart the pair stands
-				_set_pair_dx(float(bits[1]))
-				_reload()
-			"stand":                       # stand:<k>:<x>: as dragging the ⇆ under that hero's feet to x (stage px)
-				_stand_to(int(bits[1]), float(bits[2]))
-			"edit":                        # edit:0 / edit:1: whose pose the dots change, as «Правлю позу» does
-				_pick_edit(int(bits[1]))
-			"save":                        # save:<id>: as «Сохранить» does
-				_save_id.text = bits[1]
-				_save_action()
-			"select":                      # select:<n>: the n-th pose onto the hero (1 = the first)
-				_select_pose(int(bits[1]) - 1)
-			"where":                       # where:<file>: where the main hero's dots are (stage px)
-				var pts := _dot_points(_edited())
-				var out := {}
-				for k: String in pts:
-					out[k] = [(pts[k] as Vector2).x, (pts[k] as Vector2).y]
-				var wf := FileAccess.open(":".join(bits.slice(1)), FileAccess.WRITE)
-				wf.store_string(JSON.stringify(out))
-				wf.close()
-			"track":
-				_track = ":".join(bits.slice(1))
-			"poses":
-				_play_poses()
-			"state":
-				_write_state()
-			"sizes":                       # sizes: the panel against the window, printed (a check of the layout)
-				print("SIZES visible=%s panel=%s min=%s" % [get_viewport().get_visible_rect().size, _panel_bg.size, _panel_bg.get_combined_minimum_size()])
-			"shot":
-				get_viewport().get_texture().get_image().save_png(":".join(bits.slice(1)))
-			"quit":
-				get_tree().quit()
+		run(str(e[1]))
+
+
+## Commands one after another; one that makes the stage again (a location, a pair, the row) leaves the rest to the
+## new stage (they run once it is up).
+func run_all(cmds: Array) -> void:
+	for i in cmds.size():
+		if _reloading:
+			_queued = cmds.slice(i)
+			return
+		run(str(cmds[i]))
+	_dirty_state = true
+
+
+## ONE COMMAND of the workshop's language (docs/master-mode-tz.md 4): what a button does, said in words. The self
+## test (WORKSHOP_SEQ), a request through cmd.json ("do": "run") and the web page (window.tadamCmds) all give these:
+## "<name>:<arg>:<arg>…", e.g. "loc:barn_ring", "layer:arm_r:partner", "shot:<file>".
+func run(line: String) -> void:
+	var bits: PackedStringArray = line.split(":")
+	match bits[0]:
+		"tab":
+			_show_mode(int(bits[1]))
+		"play":
+			_pick_action(bits[1])
+		"row":                         # row:proof: as the «Один герой / Все герои / Пробные тела» buttons do
+			row = bits[1]
+			_reload()
+		"log":                         # log: open the log; log:<n>: copy its n-th line (0 = all)
+			if bits.size() > 1:
+				_copy_log(int(bits[1]) - 1)
+			else:
+				_log_open = true
+				_log_card.visible = true
+				_fill_log()
+		"over":                        # over:0 / over:1: as the «Впереди» buttons do (who is in front in a pair)
+			pair_front = int(bits[1])
+			_pair_order()
+		"pscroll":                     # pscroll:<px>: the «Из поз» page scrolled down so far
+			_poses_scroll.scroll_vertical = int(bits[1])
+		"layer":                       # layer:<whole|arm_r|arm_l|legs>:<value>: as the «Кто перед кем» buttons do
+			_set_layer(bits[1], bits[2] if bits.size() > 2 else "")
+		"depth":                       # depth:<k>:<share>: as the «План» slider does (a pair)
+			pair_depth[int(bits[1])] = float(bits[2])
+			_reload()
+		"behind":                      # behind:r / behind:l / behind: : an arm behind the other hero
+			for ch: String in ["arm_l", "arm_r"]:
+				if bits.size() > 1 and ch.right(1) in bits[1]:
+					_set_layer(ch, "partner")
+				elif _layer_now(ch) == "partner":
+					_set_layer(ch, "")
+		"front":                       # front:r / front:l / front: : that arm over the other
+			var fv: String = bits[1] if bits.size() > 1 else ""
+			for ch: String in ["arm_l", "arm_r"]:
+				if fv != "" and ch.right(1) == fv:
+					_set_layer(ch, "over")
+				elif _layer_now(ch) == "over":
+					_set_layer(ch, "")
+		"copy":                        # copy:<n> (0 = all): as the «Для ИИ» buttons do
+			_copy_for_ai(int(bits[1]) - 1)
+		"clip":                        # clip:<file>: what the clipboard holds now
+			var cf := FileAccess.open(":".join(bits.slice(1)), FileAccess.WRITE)
+			cf.store_string(DisplayServer.clipboard_get())
+			cf.close()
+		"arm":                         # arm:arm_r:<raise>:<elbow>[:front]: the arm set in angles, as the dots would
+			if not (pose_now.get(bits[1], null) is Dictionary):
+				pose_now[bits[1]] = {}
+			pose_now[bits[1]].erase("at")
+			pose_now[bits[1]]["raise"] = float(bits[2])
+			pose_now[bits[1]]["elbow"] = float(bits[3])
+			if bits.size() > 4 and bits[4] == "front":
+				pose_now[bits[1]]["front"] = true
+			else:
+				pose_now[bits[1]].erase("front")
+			_apply_pose()
+		"dots":                        # dots:0 / dots:1: as the «Точки» button does
+			_dots_on = bits[1] == "1"
+		"look":                        # look:arm_r:edge: as the «Правая кисть» buttons do
+			if _look_rows.has(bits[1]) and LOOKS.has(bits[2]):
+				_pick_look(bits[1], bits[2])
+		"lookgrid":                    # lookgrid:arm_r: as a click on that hand's picture does
+			_look_grid(bits[1])
+		"side":                        # side:left: as the «Рука» buttons do
+			_pick_side(bits[1])
+		"elbow":
+			_pick_elbow(bits[1] if bits.size() > 1 else "")
+		"drag":
+			_drag_to(_edited(), bits[1], Vector2(float(bits[2]), float(bits[3])))
+		"hover":
+			_hover = bits[1]
+		"world":                       # world:<n>: switch to the n-th rubric of the list (0 = the first)
+			_switch_world(cfg["worlds"][int(bits[1])])
+		"press", "move", "release":    # press:x:y: a real mouse event, through the whole input pipeline
+			var at := Vector2(float(bits[1]), float(bits[2]))
+			var ev: InputEventMouse
+			if bits[0] == "move":
+				ev = InputEventMouseMotion.new()
+				(ev as InputEventMouseMotion).button_mask = MOUSE_BUTTON_MASK_LEFT
+			else:
+				ev = InputEventMouseButton.new()
+				(ev as InputEventMouseButton).button_index = MOUSE_BUTTON_LEFT
+				(ev as InputEventMouseButton).pressed = bits[0] == "press"
+			ev.position = get_viewport().get_screen_transform().affine_inverse() * at if false else at
+			ev.global_position = ev.position
+			Input.parse_input_event(ev)
+		"dot":                         # dot:<name>:<file>: where that dot is now
+			var pts2 := _dot_points(_edited())
+			var df := FileAccess.open(":".join(bits.slice(2)), FileAccess.WRITE)
+			df.store_string(JSON.stringify([(pts2[bits[1]] as Vector2).x, (pts2[bits[1]] as Vector2).y]))
+			df.close()
+		"fix":
+			_fix()
+		"still":
+			still = true
+			_set_life()
+		"rest":
+			pose_now = rest_pose()
+			_apply_pose()
+		"lsel":                        # lsel:<piece>: choose a piece of the location (the camera goes to it)
+			_locedit.choose(bits[1], true)
+		"lmove":                       # lmove:<dx>:<dy>: the chosen piece moved (world px)
+			var pn: Dictionary = _piece_nodes[loc_sel]
+			_locedit._move_to(loc_sel, (pn["rect"] as Rect2).position + Vector2(float(bits[1]), float(bits[2])))
+			_locedit._remember(loc_sel)
+		"lscale":                      # lscale:<f>: the chosen piece bigger / smaller
+			_locedit._scale(float(bits[1]))
+		"lcam":                        # lcam:<x share>[:<zoom>]: the camera there at once
+			loc_view["x"] = float(bits[1])
+			if bits.size() > 2:
+				loc_view["zoom"] = float(bits[2])
+			_locedit._aim(0.0)
+		"lround":                      # lround: «Полный круг»
+			_locedit._round = 12.0
+		"lsave":                       # lsave: «Сохранить локацию»
+			_locedit.save()
+		"lpick":                       # lpick[:<words>]: open the locations' chooser (and type in its search)
+			_open_locations()
+			if bits.size() > 1:
+				var fe: LineEdit = (_loc_box.get_child(0).get_child(1) as LineEdit)
+				fe.text = bits[1]
+				fe.text_changed.emit(bits[1])
+		"loc":                         # loc:<id> (loc: = the bare floor): as the «Локация» buttons do
+			location = bits[1] if bits.size() > 1 else ""
+			_reload()
+		"partner":                     # partner:<id>: the one on the right of the pair
+			partner_id = bits[1]
+			_reload()
+		"dx":                          # dx:<share>: how far apart the pair stands
+			_set_pair_dx(float(bits[1]))
+			_reload()
+		"stand":                       # stand:<k>:<x>: as dragging the ⇆ under that hero's feet to x (stage px)
+			_stand_to(int(bits[1]), float(bits[2]))
+		"edit":                        # edit:0 / edit:1: whose pose the dots change, as «Правлю позу» does
+			_pick_edit(int(bits[1]))
+		"save":                        # save:<id>: as «Сохранить» does
+			_save_id.text = bits[1]
+			_save_action()
+		"select":                      # select:<n>: the n-th pose onto the hero (1 = the first)
+			_select_pose(int(bits[1]) - 1)
+		"where":                       # where:<file>: where the main hero's dots are (stage px)
+			var pts := _dot_points(_edited())
+			var out := {}
+			for k: String in pts:
+				out[k] = [(pts[k] as Vector2).x, (pts[k] as Vector2).y]
+			var wf := FileAccess.open(":".join(bits.slice(1)), FileAccess.WRITE)
+			wf.store_string(JSON.stringify(out))
+			wf.close()
+		"track":
+			_track = ":".join(bits.slice(1))
+		"poses":
+			_play_poses()
+		"state":
+			_write_state()
+		"sizes":                       # sizes: the panel against the window, printed (a check of the layout)
+			print("SIZES visible=%s panel=%s min=%s" % [get_viewport().get_visible_rect().size, _panel_bg.size, _panel_bg.get_combined_minimum_size()])
+		"shot":                        # shot:<file>: the window as it is drawn once what came before has played (20 frames)
+			_shots.append([":".join(bits.slice(1)), Engine.get_process_frames() + 20])
+		"quit":                        # quit: once the shots asked for are taken
+			_quit_after_shots = true

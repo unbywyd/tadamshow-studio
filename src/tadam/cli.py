@@ -103,7 +103,11 @@ def build_parser() -> argparse.ArgumentParser:
     afp.add_argument("--force", action="store_true", help="write over actions/<id>.json")
     wk = sub.add_parser("workshop", help="the workshop window: the heroes and their mechanics, poses into actions "
                                          "(tadam workshop [hero]; tadam workshop pose [--fix])")
-    wk.add_argument("what", nargs="?", default=None, help="a hero to open on, or `pose`")
+    wk.add_argument("what", nargs="?", default=None, help="a hero to open on, `pose`, or `run`")
+    wk.add_argument("cmds", nargs="*", help="with `run`: commands of the workshop's language to the open window, in "
+                                             "order (\"loc:barn_ring\" \"layer:arm_r:partner\" \"shot:<file>\"); "
+                                             "prints its state and its events after them as JSON")
+    wk.add_argument("--wait", type=float, default=20.0, help="with `run`: seconds to wait for the window")
     wk.add_argument("--fix", action="store_true", help="with `pose`: keep the pose of the moment in the list")
     wk.add_argument("--core", action="store_true", help="the owner's mode in the kit's own clone: save into the core "
                                                        "library (engine/actions)")
@@ -1027,6 +1031,12 @@ def cmd_action(a) -> int:
 def cmd_workshop(a) -> int:
     from tadam import workshop
     root = _maybe_world(a)
+    if a.what == "run":
+        if root is None:
+            _out("tadam: run it inside the world folder the workshop is open on")
+            return 2
+        _out(json.dumps(workshop.run(root, a.cmds, wait=a.wait), ensure_ascii=False, indent=1))
+        return 0
     if a.what == "pose":
         if root is None:
             _out("tadam: run it inside the world folder the workshop is open on")
