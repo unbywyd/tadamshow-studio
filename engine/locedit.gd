@@ -419,7 +419,7 @@ func save() -> void:
 	if sized:
 		sc["scale"] = ws.loc_scale[loc["id"]]
 	ws._log("location", "локация «%s»: сохранено предметов %d" % [str(loc.get("title", loc["id"])), n])
-	ws._emit("saved", {"kind": "location", "id": loc["id"], "pieces": n})
+	ws._emit("saved", {"kind": "location", "id": loc["id"], "pieces": n, "files": {"sets/%s/set.json" % loc["id"]: st}})
 	ws._say("Готово: в «%s» записаны места %d предм. (%s)%s. Мастерская и фильмы с этой локацией берут их отсюда; исходная версия (до первого сохранения) — set.json.bak." % [str(loc.get("title", loc["id"])), n, ", ".join(_edits().keys()), (" и размер места ×%.2f" % ws.loc_scale[loc["id"]]) if sized else ""])
 	_edits().clear()
 	_show_info()

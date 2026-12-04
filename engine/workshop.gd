@@ -2938,7 +2938,7 @@ func _save_action() -> void:
 	reload_actions()
 	_stamp = _actions_stamp()
 	_fill_tiles()
-	_emit("saved", {"kind": "action", "id": id})
+	_emit("saved", {"kind": "action", "id": id, "files": {"actions/%s.json" % id: act}})   # (what the page sends to the server)
 	_say("Сохранено: «%s» (%s).%s" % [title if title != "" else id, id, " Общая библиотека: изменится во всех мирах после выпуска." if core else " Оно уже в списке действий."])
 
 
@@ -2985,7 +2985,7 @@ func _save_pair(id: String, title: String, dir: String, core: bool) -> void:
 	reload_actions()
 	_stamp = _actions_stamp()
 	_fill_tiles()
-	_emit("saved", {"kind": "pair", "id": id, "partner": id_b})
+	_emit("saved", {"kind": "pair", "id": id, "partner": id_b, "files": {"actions/%s.json" % id: lead, "actions/%s.json" % id_b: other}})
 	_say("Сохранено для двоих: «%s» (%s и %s). В «Смотреть действия» левый начнёт, правый ответит." % [name, id, id_b])
 
 
