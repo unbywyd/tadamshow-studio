@@ -77,6 +77,8 @@ static var row := "one"             # "one" | "all" | "proof" | "pair"
 static var hero_id := ""            # (in a pair: the one on the left, who leads)
 static var partner_id := ""         # a pair: the one on the right
 static var some: Array = []         # row "all": the heroes ticked on the page (none: every hero of the world)
+static var held: Dictionary = {}    # THINGS given on the page (the owner, 05.12): slot ("right" / "left" / "both" /
+                                    # "wear") -> a thing ("lib:mug": engine/items; "world:props/x.png": the world's prop)
 static var pair_x: Array = [0.37, 0.63]   # a pair: where each stands, a share of the stage's width (dragged by
                                     # the handle under its feet, or the «Расстояние» slider)
 static var _cfg_read := false         # the window's config was read (a stage made again keeps it)
@@ -118,6 +120,7 @@ static var _energy := 1.0
 static var _speed := 1.0
 var speed := 1.0                    # the clock: 0.25 / 0.5 / 1
 static var paused := false
+static var _stopped := false         # «Стоп» pressed: a stage made again does not start the chosen action
 static var _play_steps := 0         # physics steps since the chosen action started (to come back to its moment)
 var _resume_at := -1                # a stage made again on a pause: run the action fast up to that step, then hold
 var _steps_wanted := 0
@@ -307,7 +310,12 @@ func _ready() -> void:
 		_show_front()
 	var replay := chosen                  # (_show_mode puts everyone at rest, and that forgets the chosen action)
 	_show_mode(tab)
-	if tab == 0 and replay != "" and actions().has(replay):
+	_put_held()
+	if _stopped and replay != "" and actions().has(replay):
+		chosen = replay                       # (stopped: still the chosen one, ▶ plays it; the stage stays still)
+		_mark_tile(replay)
+		_update_how()
+	if tab == 0 and replay != "" and actions().has(replay) and not _stopped:
 		# the action again on the new stage, and when it was paused: paused at the same moment of it
 		var back := _play_steps
 		(func() -> void:
@@ -432,7 +440,12 @@ func _stand_point(k: int) -> Vector2:
 
 
 func _stand_to(k: int, x: float) -> void:
-	var share: float = x / SIZE.x
+	# the two heroes are the ruler: where they stand now and their shares give the share of x (a wide location lays
+	# the shares over its camera's frame, not over the stage or the world)
+	var p0 := _stand_point(0)
+	var p1 := _stand_point(1)
+	var per: float = (float(pair_x[1]) - float(pair_x[0])) / maxf(p1.x - p0.x, 1.0)
+	var share: float = float(pair_x[k]) + (x - (p0.x if k == 0 else p1.x)) * per
 	var other: float = float(pair_x[1 - k])
 	share = clampf(share, 0.05, other - 0.04) if k == 0 else clampf(share, other + 0.04, 0.95)
 	pair_x[k] = snappedf(share, 0.005)
@@ -1813,12 +1826,14 @@ func _play(id: String) -> void:
 		_reload()
 		return
 	chosen = id
+	_stopped = false
 	_play_steps = 0
 	_mark_tile(id)
 	_dirty_state = true
 	_idle = 0
 	_trail.clear()
 	_clear_props()
+	_put_held()
 	var lines: Array = []
 	var paired: bool = actors.size() >= 2 and (act.has("pair") or act.get("partner_only", false) or id in ["give", "receive"])
 	if paired:                                   # for two: the main hero with the one beside it (both play)
@@ -1974,10 +1989,17 @@ func _clear_props() -> void:
 func _with_props(act: Dictionary, id: String, a: Actor, line: Dictionary) -> Dictionary:
 	var defs: Array = act.get("test_items", [])
 	if id.begins_with("play_") and not defs.is_empty():          # an instrument: the stage hands it over and plays it
+		_drop_held(a.id)                                         # (both hands on it: what was given waits till it ends)
 		var l := {"who": a.id, "play": str(defs[0]["card"]), "for": 3.0, "energy": _energy, "speed": _speed}
 		return l
 	var main_id := ""
 	for d: Dictionary in defs:
+		var slot := str(d.get("held", ""))
+		var given := _held_pid(slot, a.id)
+		if given != "" and items.items.has(given):               # the thing given in that hand plays the part (the
+			if str(d["id"]) == "item":                           # coffee instead of the mug: drink drinks the coffee)
+				main_id = given
+			continue
 		var pid := "%s_%s_%s" % [str(d["id"]), str(d["card"]), a.id]
 		var x: float = a.puppet.body_position().x
 		if d.has("at"):
@@ -2009,6 +2031,114 @@ func _with_props(act: Dictionary, id: String, a: Actor, line: Dictionary) -> Dic
 		_:
 			l2["item"] = main_id
 	return l2
+
+
+## THE THINGS a page offers to give: the engine's (engine/items) and the world's props (world.json "props", the
+## pictures in media/), each {key, title, hold, own}.
+func _item_catalog() -> Array:
+	var out: Array = []
+	var d := DirAccess.open("res://items")
+	if d != null:
+		for f: String in d.get_files():
+			if f.ends_with(".json"):
+				var c: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://items/" + f))
+				if c is Dictionary:
+					out.append({"key": "lib:" + f.get_basename(), "title": str(c.get("title", f.get_basename())), "hold": str(c.get("hold", "keep")), "own": false})
+	for name: String in _world_props():
+		out.append({"key": "world:" + name, "title": _prop_title(name), "hold": str(_world_props()[name].get("hold", "keep")), "own": true})
+	return out
+
+
+func _prop_title(name: String) -> String:
+	var about: Variant = _world_props().get(name, {}).get("about", {})
+	return str(about.get(str(cfg.get("lang", "ru")), about.get("ru", name))) if about is Dictionary else name.get_file().get_basename()
+
+
+var _items_lib: Array = []
+
+
+var _props_of_world: Variant = null
+func _world_props() -> Dictionary:
+	if _props_of_world == null:
+		_props_of_world = {}
+		var w: String = str(cfg.get("world", ""))
+		var j: Variant = JSON.parse_string(FileAccess.get_file_as_string(w.path_join("world.json"))) if w != "" and FileAccess.file_exists(w.path_join("world.json")) else null
+		if j is Dictionary and j.get("props", null) is Dictionary:
+			for name: String in j["props"]:
+				if FileAccess.file_exists(w.path_join("media").path_join(name)) and j["props"][name] is Dictionary:
+					_props_of_world[name] = j["props"][name]
+	return _props_of_world
+
+
+var _held_pids: Array = []
+func _held_pid(slot: String, who: String) -> String:
+	return "given_%s_%s" % [slot, who] if slot != "" and held.has(slot) else ""
+
+
+## The given things into every hero's hands (again: whatever an action did with them, they come back).
+func _put_held() -> void:
+	for pid: String in _held_pids:
+		if items != null and items.items.has(pid):
+			items.remove(pid)
+	_held_pids.clear()
+	if items == null:
+		return
+	for a: Actor in actors.values():
+		for slot: String in ["wear", "both", "right", "left"]:
+			if not held.has(slot):
+				continue
+			var key: String = str(held[slot])
+			var card := ""
+			var extra := {"ground_z": a.z}
+			if key.begins_with("lib:"):
+				card = key.trim_prefix("lib:")
+			elif key.begins_with("world:") and _world_props().has(key.trim_prefix("world:")):
+				var name := key.trim_prefix("world:")
+				var p: Dictionary = _world_props()[name]
+				card = str(cfg.get("world", "")).path_join("media").path_join(name.get_basename())
+				extra.merge({"title": _prop_title(name), "fit": p.get("fit", 0.5), "grip": p.get("grip", [0.5, 0.5]), "hold": p.get("hold", "keep"), "bounce": 0.1}, true)
+			if card == "":
+				continue
+			var pid := _held_pid(slot, a.id)
+			items.add(pid, card, a.puppet.body_position(), extra)
+			items.watch(a.motion)
+			if slot == "wear":
+				items.wear_now(a.motion, pid)
+			else:
+				items.hold_now(a.motion, "both" if slot == "both" else "hand_" + slot.left(1), pid)
+			_held_pids.append(pid)
+
+
+func _any_playing() -> bool:
+	for a: Actor in actors.values():
+		for r in a.motion.runs:
+			if not r.done and not str(r.id).begins_with("_") and r.id != "rest" and r.id != "put_away":
+				return true
+	return false
+
+
+## A hero's given things off for a while (an instrument wants both hands); _put_held() brings them back.
+func _drop_held(who: String) -> void:
+	for slot: String in held:
+		var pid := _held_pid(slot, who)
+		if items.items.has(pid):
+			items.remove(pid)
+			_held_pids.erase(pid)
+
+
+## What the main hero has now, given or the action's: [{title, slot, given}].
+func _held_now() -> Array:
+	var out: Array = []
+	var a := _main()
+	if a == null or items == null:
+		return out
+	for pid: String in items.items:
+		var it = items.items[pid]
+		if it.holder != a.motion and it.wearer != a.motion:
+			continue
+		var slot := "wear" if it.wearer == a.motion else ("both" if it.hands.size() > 1 else ("right" if it.hands.has("hand_r") else "left"))
+		out.append({"title": str(it.def.get("title", pid)), "slot": slot, "given": _held_pids.has(pid)})
+	return out
 
 
 ## The clean switch: every hero lets everything go and goes back to rest (motion.gd play_clean); the line waits.
@@ -3156,7 +3286,10 @@ func _input(event: InputEvent) -> void:
 		return
 	if row == "pair" and (_stand_drag >= 0 or _drag == ""):
 		var m0: Vector2 = get_canvas_transform().affine_inverse() * (event as InputEventMouse).position
-		if (m0.x < SIZE.x or _stand_drag >= 0) and _stand_mouse(event, m0):
+		var over: bool = m0.x < SIZE.x
+		if camera != null and camera.on:
+			m0 = camera.transform().affine_inverse() * m0    # (a wide location: the ⇆ are in the world, as the dots)
+		if (over or _stand_drag >= 0) and _stand_mouse(event, m0):
 			get_viewport().set_input_as_handled()
 			return
 	if tab == 2 and _locedit != null:
@@ -3561,6 +3694,11 @@ func state() -> Dictionary:
 	st["chosen_title"] = _title_of(act, chosen) if not act.is_empty() else ""
 	st["chosen_sided"] = act.get("params", {}).has("side")
 	st["chosen_elbowed"] = not act.is_empty() and _elbow_works(act, chosen)
+	if _items_lib.is_empty():
+		_items_lib = _item_catalog()
+	st["items_lib"] = _items_lib
+	st["held"] = held
+	st["held_now"] = _held_now()
 	st["chosen_two"] = not act.is_empty() and (act.get("group", "") == "two" or act.has("pair") or act.get("partner_only", false))
 	st["energy"] = _energy
 	st["tempo"] = _speed
@@ -3942,6 +4080,27 @@ func run(line: String) -> void:
 			_due_lines.clear()
 			_let_go()
 			_set_paused(false)
+			_stopped = true
+			_put_held()
+			_dirty_state = true
+		"item":                        # item:<right|left|both|wear>:<thing> gives it (item:<slot>: takes it away;
+			var slot2: String = bits[1] if bits.size() > 1 else ""     # item:all: takes everything away)
+			var key := ":".join(bits.slice(2))
+			if slot2 == "all":
+				held.clear()
+			elif slot2 in ["right", "left", "both", "wear"]:
+				if key == "":
+					held.erase(slot2)
+				else:
+					if slot2 == "both":                # (two hands on one thing: none in either hand)
+						held.erase("right")
+						held.erase("left")
+					elif slot2 in ["right", "left"]:
+						held.erase("both")
+					held[slot2] = key
+			_put_held()
+			if chosen != "" and actions().has(chosen) and not paused and _any_playing():
+				_play(chosen)                  # (what plays now plays again with it; a stopped stage stays still)
 			_dirty_state = true
 		"stop":                        # stop:<action>: as its ✕ in «Играет» does (let go)
 			for h: Actor in actors.values():

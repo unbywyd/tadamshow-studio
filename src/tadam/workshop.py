@@ -297,6 +297,8 @@ def web_recipe(root: Path | str, hero: str | None = None, base_url: str = "/worl
             if not p.is_file() or p.suffix in (".bak", ".tmp", ".import", ".off") or p.with_suffix("") in tiled                     or (top == "heroes" and p.name in ("sheet.png", "portrait.png", "report.json")):   # (the cutter's, not the engine's)
                 continue
             add(p)
+    for p in sorted((root / "media" / "props").glob("*.png")):     # (the props a page gives into the hands)
+        add(p)
     for p in (root / "world.json", *sorted((state_dir(root) / "thumbs").glob("*.png"))):
         if p.is_file():
             add(p)
