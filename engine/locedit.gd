@@ -88,8 +88,13 @@ func page() -> Control:
 	var now: float = float(ws.loc_scale.get(loc["id"], loc.get("scene", {}).get("scale", 1.0)))
 	sz.add_child(ws._btn("Меньше", func() -> void: _place_size(now - 0.05)))
 	sz.add_child(ws._btn("Больше", func() -> void: _place_size(now + 0.05)))
-	sz.add_child(ws._note("×%.2f — чем меньше, тем крупнее герои в этом месте" % now, 16))
+	var val := Label.new()
+	val.text = "×%.2f" % now
+	val.add_theme_font_size_override("font_size", 18)
+	val.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sz.add_child(val)
 	col.add_child(ws._line("Размер места", sz))
+	col.add_child(ws._note("Меньше — место меньше, герои в нём крупнее (стул, дверь, батарея — сравните с героем).", 15))
 	col.add_child(ws._note("Предметы", 18))
 	_list = HFlowContainer.new()
 	_list.add_theme_constant_override("h_separation", 6)
