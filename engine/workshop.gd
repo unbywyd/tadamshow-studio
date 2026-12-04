@@ -131,6 +131,7 @@ var _search: LineEdit
 var _how_card: Control
 var _layer_segs := {}                # «Кто перед кем»: row key -> [its buttons, their values]
 var _layers_title: Label
+var _poses_scroll: ScrollContainer  # the «Из поз» page, scrolled as a whole
 var _look_rows: Dictionary = {}        # "arm_r" -> the list of hand drawings to pick from
 var _look_btns: Dictionary = {}        # "arm_r" -> the picker's middle button (the look's picture and name)
 var _look_last := "arm_r"              # the picker the arrow keys turn (the last one used or under the mouse)
@@ -1484,14 +1485,10 @@ func _poses_page() -> Control:
 		_look_rows[ch] = _look_row(ch)
 		_look_rows[ch].size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		box.add_child(_line("Правая кисть" if ch == "arm_r" else "Левая кисть", _look_rows[ch]))
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_pose_cards = VBoxContainer.new()
 	_pose_cards.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_pose_cards.add_theme_constant_override("separation", 8)
-	scroll.add_child(_pose_cards)
-	box.add_child(scroll)
+	box.add_child(_pose_cards)
 	var sv := VBoxContainer.new()
 	sv.add_theme_constant_override("separation", 8)
 	sv.add_child(_title("Сохранить как действие " + ("общей библиотеки" if cfg.get("core", false) else "рубрики"), 21))
@@ -1509,9 +1506,19 @@ func _poses_page() -> Control:
 	srow.add_child(_save_title)
 	srow.add_child(_btn("Сохранить", _save_action, "Main"))
 	sv.add_child(srow)
-	box.add_child(sv)
+	# the whole page scrolls (the rows, «Кто перед кем», the cards); saving stays at the bottom, always seen
+	var outer := ScrollContainer.new()
+	outer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	outer.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	outer.add_child(box)
+	_poses_scroll = outer
+	var page := VBoxContainer.new()
+	page.add_theme_constant_override("separation", 12)
+	page.add_child(outer)
+	page.add_child(sv)
 	_fill_poses()
-	return box
+	return page
 
 
 ## What a pose changes against rest, in words (the card's title).
@@ -3433,6 +3440,8 @@ func _scripted() -> void:
 			"over":                        # over:0 / over:1: as the «Впереди» buttons do (who is in front in a pair)
 				pair_front = int(bits[1])
 				_pair_order()
+			"pscroll":                     # pscroll:<px>: the «Из поз» page scrolled down so far
+				_poses_scroll.scroll_vertical = int(bits[1])
 			"layer":                       # layer:<whole|arm_r|arm_l|legs>:<value>: as the «Кто перед кем» buttons do
 				_set_layer(bits[1], bits[2] if bits.size() > 2 else "")
 			"depth":                       # depth:<k>:<share>: as the «План» slider does (a pair)
