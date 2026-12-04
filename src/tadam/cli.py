@@ -107,6 +107,8 @@ def build_parser() -> argparse.ArgumentParser:
     ms.add_argument("--port", type=int, default=0, help="the local port (default: any free one)")
     ms.add_argument("--no-open", action="store_true", help="do not open the browser, only print the address")
     ms.add_argument("--pack", default=None, help="an engine pack of your own (.pck) instead of the site's current one")
+    ms.add_argument("--core", action="store_true", help="the owner's mode in the kit's own clone: actions go into the "
+                                                       "core library (engine/actions), not the world")
     wk = sub.add_parser("workshop", help="the workshop window: the heroes and their mechanics, poses into actions "
                                          "(tadam workshop [hero]; tadam workshop pose [--fix])")
     wk.add_argument("what", nargs="?", default=None, help="a hero to open on, `pose`, or `run`")
@@ -115,7 +117,6 @@ def build_parser() -> argparse.ArgumentParser:
                                              "prints its state and its events after them as JSON")
     wk.add_argument("--wait", type=float, default=20.0, help="with `run`: seconds to wait for the window")
     wk.add_argument("--fix", action="store_true", help="with `pose`: keep the pose of the moment in the list")
-    wk.add_argument("--panel", action="store_true", help="the old panel of buttons beside the scene (people: tadam master)")
     wk.add_argument("--core", action="store_true", help="the owner's mode in the kit's own clone: save into the core "
                                                        "library (engine/actions)")
     wk.add_argument("--json", action="store_true")
@@ -1041,7 +1042,12 @@ def cmd_master(a) -> int:
     if root is None:
         _out("tadam: run it inside a world folder (world.json)")
         return 2
-    master.serve(root, a.hero, port=a.port, open_browser=not a.no_open, pack=a.pack, log=_out)
+    if a.core:
+        from tadam.paths import kit_root
+        if not (kit_root() / ".git").exists():
+            _out("tadam: --core works only in a clone of the kit's repository (the core library is the owner's)")
+            return 2
+    master.serve(root, a.hero, port=a.port, open_browser=not a.no_open, pack=a.pack, core=a.core, log=_out)
     return 0
 
 
@@ -1070,10 +1076,10 @@ def cmd_workshop(a) -> int:
         if not (kit_root() / ".git").exists():
             _out("tadam: --core works only in a clone of the kit's repository (the core library is the owner's)")
             return 2
-    workshop.open_window(root, a.what, a.core, panel=a.panel)
+    workshop.open_window(root, a.what, a.core)
     _out("the workshop is open" + (f" on {root}" if root else " on the proof bodies (no world here)")
          + ": `tadam workshop run <commands>` drives it, `tadam workshop pose` reads the pose"
-         + ("" if a.panel or a.core else "; the buttons for people are in the browser: `tadam master`"))
+         + "; the buttons for people are in the browser: `tadam master`")
     return 0
 
 

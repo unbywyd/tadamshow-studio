@@ -114,9 +114,11 @@ tadam action new <id> --title "..."               # this world's own action, pha
 tadam action check <id> --proof                   # play it on the world's heroes and on test bodies; exit 1 on a fault
 tadam action sheet <id> --proof                   # a storyboard PNG of the action on every hero
 tadam master [hero]                               # the master mode in your browser (as on the site): poses into actions,
-                                                  # the locations; what it saves goes into this folder; offline after the first run
-tadam workshop [hero]                             # the workshop window: drag dots (hands, elbows, knees, feet,
-                                                  # pelvis, head), pick each hand's look, fix poses (F)
+                                                  # the locations; what it saves goes into this folder; offline after the first run.
+                                                  # An action the episodes use: «update everywhere» or «only for new ones»
+                                                  # (the old one stays as <id>__v<N>); proof bodies; other worlds; --core
+tadam workshop [hero]                             # the workshop window without buttons, driven by commands
+                                                  # (`tadam workshop run ...`): for scripts and the assistant
 tadam workshop pose [--fix]                       # the pose open in the window (--fix keeps it)
 tadam action from-poses <id> --title "..."        # a draft action from the fixed poses
 

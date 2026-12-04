@@ -3460,7 +3460,12 @@ func state() -> Dictionary:
 	var titles := {}
 	for h: Dictionary in cfg.get("heroes", []):
 		titles[str(h.get("id", ""))] = str(h.get("title", h.get("id", "")))
+	for h: Dictionary in cfg.get("proof", []):
+		titles[str(h.get("id", ""))] = str(h.get("title", h.get("id", "")))
 	st["hero_titles"] = titles
+	st["proof"] = (cfg.get("proof", []) as Array).map(func(h: Dictionary) -> String: return str(h.get("id", "")))
+	st["proof_pick"] = proof_pick
+	st["core"] = bool(cfg.get("core", false))
 	var ltitles := {}
 	for l: Dictionary in cfg.get("locations", []):
 		ltitles[str(l.get("id", ""))] = str(l.get("title", l.get("id", "")))
@@ -3763,7 +3768,17 @@ func run(line: String) -> void:
 			location = bits[1] if bits.size() > 1 else ""
 			_reload()
 		"partner":                     # partner:<id>: the one on the right of the pair
-			partner_id = bits[1]
+			partner_id = ":".join(bits.slice(1))
+			_reload()
+		"pick":                        # pick:<proof id>: that proof body on the stage or off it (row proof, at most four)
+			var pid := ":".join(bits.slice(1))
+			if proof_pick.has(pid):
+				if proof_pick.size() > 1:
+					proof_pick.erase(pid)
+			else:
+				proof_pick.append(pid)
+				if proof_pick.size() > PROOF_MAX:
+					proof_pick.pop_front()
 			_reload()
 		"dx":                          # dx:<share>: how far apart the pair stands
 			_set_pair_dx(float(bits[1]))
@@ -3778,7 +3793,7 @@ func run(line: String) -> void:
 				_save_title.text = ":".join(bits.slice(2))
 			_save_action()
 		"hero":                        # hero:<id>: as the hero buttons do (in a pair: the one on the left)
-			var hid := bits[1]
+			var hid := ":".join(bits.slice(1))       # (a proof body's id has a colon: proof:tall)
 			if row == "pair":
 				_pair_store()
 				if hid == partner_id:

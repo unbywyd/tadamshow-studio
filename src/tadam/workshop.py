@@ -225,12 +225,12 @@ def command(cfg_file: Path, window: tuple[int, int] = WINDOW) -> list[str]:
             "--position", "60,30", "res://workshop.tscn", "--", f"--config={Path(cfg_file).as_posix()}"]
 
 
-def open_window(root: Path | str | None, hero: str | None = None, core: bool = False, wait: bool = False, panel: bool = False):
+def open_window(root: Path | str | None, hero: str | None = None, core: bool = False, wait: bool = False):
     """The workshop window: the scene, driven by commands (`tadam workshop run`); people use `tadam master` (the
-    browser). `panel`: the old panel of buttons beside the scene (what only it has: the proof bodies, the core library)."""
+    browser: everything the old panel of buttons had is there, the proof bodies and the core library too)."""
     engine.ensure_imported()
     cfg = config(root, hero, core)
-    cfg["panel"] = bool(panel or core)
+    cfg["panel"] = False
     if root is not None:
         remember(root)
     base = state_dir(root) if root is not None else engine_dir().parent / "out" / "workshop"
@@ -266,18 +266,25 @@ def ask(root: Path | str, do: str, wait: float = 6.0, **more) -> dict:
     raise WorkshopError("the workshop window did not answer: is it open (and on the «Позы» tab for a fix)?")
 
 
-def web_recipe(root: Path | str, hero: str | None = None, base_url: str = "/world") -> dict:
+def web_recipe(root: Path | str, hero: str | None = None, base_url: str = "/world", proof_url: str | None = None,
+               core: bool = False) -> dict:
     """The recipe that starts the workshop in a BROWSER (engine/web_boot.gd "workshop"; docs/master-mode-tz.md):
-    {"files": [{"url", "path"}], "workshop": its config}. The world's files go to user://world/ (the heroes, the
-    actions, the locations, their small cards; a big picture with tiles goes as its tiles only), the config's paths
-    point there; no other worlds, no state folder, no panel (the page draws the controls)."""
+    {"files": [{"url", "path"}], "workshop": its config, "actions": the world's own (with `core`: the core
+    library's)}. The world's files go to user://world/ (the heroes, the actions, the locations, their small cards; a
+    big picture with tiles goes as its tiles only), the config's paths point there; no other worlds, no state folder,
+    no panel (the page draws the controls). `proof_url`: the proof bodies too (user://proof/, served there)."""
     from urllib.parse import quote
     root = Path(root).resolve()
     rp = root.as_posix()
-    cfg = config(root, hero, with_proof=False)
+    cfg = config(root, hero, core=core, with_proof=proof_url is not None)
     cfg["worlds"], cfg["state_dir"], cfg["panel"] = [], "", False
     text = json.dumps(cfg, ensure_ascii=False).replace(rp + "/", "user://world/").replace(json.dumps(rp), json.dumps("user://world"))
+    broot = proof.root().resolve().as_posix() if proof_url is not None else ""
+    if broot:
+        text = text.replace(broot + "/", "user://proof/")
     cfg = json.loads(text)
+    # (the browser saves into its own user://; the page hands the files to `tadam master`, which writes them)
+    cfg["save_dir"] = cfg["actions_dir"] = "user://world/actions"
     tiled = {m.with_name(m.name[: -len(".tiles.json")]) for m in root.glob("sets/*/*.tiles.json")}
     files = []
 
@@ -293,7 +300,16 @@ def web_recipe(root: Path | str, hero: str | None = None, base_url: str = "/worl
     for p in (root / "world.json", *sorted((state_dir(root) / "thumbs").glob("*.png"))):
         if p.is_file():
             add(p)
-    return {"files": files, "workshop": cfg}
+    if broot:
+        for body in cfg.get("proof", []):
+            d = proof.root() / str(body["id"]).removeprefix("proof:") / "puppet"
+            for p in sorted(d.rglob("*")):
+                if p.is_file() and p.suffix in (".json", ".png", ".bin") and not p.name.startswith("_")                         and p.name not in ("sheet.png", "report.json", "check.jpg"):
+                    rel = p.relative_to(proof.root()).as_posix()
+                    files.append({"url": f"{proof_url}/{quote(rel)}", "path": f"user://proof/{rel}"})
+    lib = engine_dir() / "actions" if core else root / "actions"
+    own = sorted(p.stem for p in lib.glob("*.json") if not p.name.endswith(".check.json")) if lib.is_dir() else []
+    return {"files": files, "workshop": cfg, "actions": own}
 
 
 def run(root: Path | str, cmds: list[str], wait: float = 20.0) -> dict:

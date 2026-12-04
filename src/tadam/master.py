@@ -7,10 +7,16 @@ A small server on 127.0.0.1 serves:
     /master-config.js     where the page finds the engine, the recipe and the save
     /lab/engine/index.*   the web engine, downloaded from tadamshow.com once and kept (~/.tadam/web-engine/): offline after
     /engine/workshop.pck  its pack (the site's current one, or --pack <file>)
-    /recipe.json          workshop.web_recipe: the world's files and the workshop's config
+    /recipe.json          workshop.web_recipe: the world's files and the workshop's config, the proof bodies
     /world/<path>         the world's files
-    POST /save            {"files": {path: json}} → written into the folder (actions/<id>.json, sets/<slug>/set.json only;
-                          the file as it was kept once as <file>.bak)
+    /proof/<path>         the proof bodies (the kit's out/proof)
+    GET /usage?action=<id>  which episodes of the folder call it (for «Обновить везде / Только для новых»)
+    POST /save            {"files": {path: json}, "keepOld": [id]} → written into the folder (actions/<id>.json,
+                          sets/<slug>/set.json only; the file as it was kept once as <file>.bak). keepOld: the action
+                          as it was stays as `<id>__v<N>` (a pair's other half with it) and the episodes that call it
+                          are renamed onto it; a version nothing calls any more goes. With --core the actions go into
+                          the core library (engine/actions) instead.
+    POST /switch          {"n": i} → another of the known worlds (the page loads again)
 """
 from __future__ import annotations
 
@@ -23,12 +29,15 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from tadam import workshop
-from tadam.world import write_json
+from tadam import proof, workshop
+from tadam.paths import engine_dir
+from tadam.world import World, read_json, write_json
 
 SITE = "https://tadamshow.com/lab/engine/"
 PAGE = Path(__file__).resolve().parent / "data" / "master"
 SAVABLE = re.compile(r"^(actions/[a-z][a-z0-9_]{0,59}\.json|sets/[a-z0-9][a-z0-9_-]{0,59}/set\.json)$")
+VERSION = re.compile(r"^(.+)__v(\d+)$")
+ACTION_KEYS = ("do", "react")
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".json": "application/json", ".wasm": "application/wasm", ".pck": "application/octet-stream", ".png": "image/png",
          ".webp": "image/webp", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".svg": "image/svg+xml", ".ogv": "video/ogg",
@@ -85,31 +94,149 @@ def ensure_engine(log=print) -> dict[str, Path]:
     return {"js": cache / "index.js", "wasm": cache / "index.wasm", "pack": cache / pack}
 
 
-def save_files(root: Path, files: dict) -> list[str]:
-    """What the page saved, into the world's folder: only a world's actions and locations' set.json, JSON objects."""
-    if not isinstance(files, dict) or not files:
-        raise MasterError("nothing to save")
-    out = []
-    for path, value in files.items():
-        if not isinstance(path, str) or not SAVABLE.match(path) or not isinstance(value, dict):
-            raise MasterError(f"the master saves a world's actions and locations' set.json only, as JSON objects: {path!r}")
-        target = (root / path).resolve()
-        if not target.is_relative_to(root.resolve()):
-            raise MasterError(f"outside the world: {path!r}")
-        if path.startswith("sets/") and not target.parent.is_dir():
-            raise MasterError(f"no location {target.parent.name}")
-        bak = target.with_name(target.name + ".bak")
-        if target.is_file() and not bak.exists():
-            shutil.copy2(target, bak)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        write_json(target, value, indent=1)
-        out.append(path)
+def action_refs(v, out: set | None = None, depth: int = 0) -> set:
+    """The actions a script (a plan) names anywhere in it (as the site's resolve.ts actionRefs)."""
+    out = set() if out is None else out
+    if depth > 40:
+        return out
+    if isinstance(v, list):
+        for x in v:
+            action_refs(x, out, depth + 1)
+    elif isinstance(v, dict):
+        for k, x in v.items():
+            if k in ACTION_KEYS and isinstance(x, str):
+                out.add(x)
+            else:
+                action_refs(x, out, depth + 1)
     return out
 
 
-def make_handler(root: Path, hero: str | None, engine: dict[str, Path]):
+def rename_actions(v, names: dict, depth: int = 0):
+    """A copy of a script (a plan) with the actions it names renamed (the master's versions)."""
+    if depth > 40:
+        return v
+    if isinstance(v, list):
+        return [rename_actions(x, names, depth + 1) for x in v]
+    if isinstance(v, dict):
+        return {k: (names[x] if k in ACTION_KEYS and isinstance(x, str) and x in names else rename_actions(x, names, depth + 1))
+                for k, x in v.items()}
+    return v
+
+
+def _scripts(root: Path) -> list[Path]:
+    w = World(root)
+    return [p for n in w.episodes() for p in (w.episode_dir(n) / "script.json", w.episode_dir(n) / "plan.json") if p.is_file()]
+
+
+def _obj(p: Path) -> dict | None:
+    data, _ = read_json(p)
+    return data if isinstance(data, dict) else None
+
+
+def _partner(a: dict | None):
+    pair = a.get("pair") if isinstance(a, dict) else None
+    x = pair.get("partner") if isinstance(pair, dict) else None
+    return x if isinstance(x, str) else None
+
+
+def usage(root: Path, action: str) -> dict:
+    """Which episodes of the folder call an action (or the other half of its pair)."""
+    partner = _partner(_obj(root / "actions" / f"{action}.json"))
+    ids = {action, *([partner] if partner else [])}
+    w = World(root)
+    eps = []
+    for n in w.episodes():
+        refs: set = set()
+        for f in ("script.json", "plan.json"):
+            action_refs(_obj(w.episode_dir(n) / f), refs)
+        if refs & ids:
+            t = (_obj(w.episode_dir(n) / "script.json") or {}).get("title")
+            title = (t.get("ru") or t.get("en")) if isinstance(t, dict) else t
+            eps.append({"n": int(n) if n.isdigit() else n, "title": str(title or f"эпизод {n}")})
+    return {"episodes": eps, "scenes": 0}
+
+
+def _write(target: Path, value: dict) -> None:
+    bak = target.with_name(target.name + ".bak")
+    if target.is_file() and not bak.exists():
+        shutil.copy2(target, bak)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    write_json(target, value, indent=1)
+
+
+def save_files(root: Path, files: dict, keep_old: list | None = None, core: bool = False) -> dict:
+    """What the page saved, into the world's folder: only a world's actions and locations' set.json, JSON objects
+    (with `core`: the actions into the core library). `keep_old`: «Только для новых» (see the module's doc).
+    {"written": [paths], "kept": {id: version}, "removed": [paths]}."""
+    if not isinstance(files, dict) or not files:
+        raise MasterError("nothing to save")
     root = root.resolve()
-    title = workshop.world_title(root)
+    for path, value in files.items():
+        if not isinstance(path, str) or not SAVABLE.match(path) or not isinstance(value, dict):
+            raise MasterError(f"the master saves a world's actions and locations' set.json only, as JSON objects: {path!r}")
+        if path.startswith("sets/") and not (root / path).parent.is_dir():
+            raise MasterError(f"no location {(root / path).parent.name}")
+    lib = engine_dir() / "actions"
+
+    def where(path: str) -> Path:
+        return lib / path[len("actions/"):] if core and path.startswith("actions/") else root / path
+    out: dict = {"written": [], "kept": {}, "removed": []}
+    keep = [] if core else [k for k in (keep_old or []) if isinstance(k, str) and f"actions/{k}.json" in files]
+
+    # «Только для новых»: the action as it was, kept as a version, and the episodes calling it renamed onto it
+    used: set = set()
+    for p in _scripts(root) if keep else []:
+        action_refs(_obj(p), used)
+    acts = root / "actions"
+    for aid in keep:
+        old = _obj(acts / f"{aid}.json")
+        if not old or aid not in used:
+            continue                    # (nothing calls it: there is nothing old to keep)
+        n = 1 + max([0] + [int(m.group(2)) for p in acts.glob(f"{aid}__v*.json") if (m := VERSION.match(p.stem)) and m.group(1) == aid])
+        out["kept"][aid] = f"{aid}__v{n}"
+        partner = _partner(old)
+        old_b = _obj(acts / f"{partner}.json") if partner else None
+        if old_b:
+            out["kept"][partner] = f"{partner}__v{n}"
+
+        def title(x: dict, fb: str) -> str:
+            return f"{x['title'] if isinstance(x.get('title'), str) else fb} (версия {n})"
+        frozen = {**old, "id": out["kept"][aid], "title": title(old, aid)}
+        if old_b:
+            frozen["pair"] = {**old["pair"], "partner": out["kept"][partner]}
+            write_json(acts / f"{out['kept'][partner]}.json", {**old_b, "id": out["kept"][partner], "title": title(old_b, partner)}, indent=1)
+            out["written"].append(f"actions/{out['kept'][partner]}.json")
+        write_json(acts / f"{out['kept'][aid]}.json", frozen, indent=1)
+        out["written"].append(f"actions/{out['kept'][aid]}.json")
+    if out["kept"]:
+        for p in _scripts(root):
+            v = _obj(p)
+            if v and action_refs(v) & set(out["kept"]):
+                _write(p, rename_actions(v, out["kept"]))
+                out["written"].append(p.relative_to(root).as_posix())
+
+    for path, value in files.items():
+        _write(where(path), value)
+        out["written"].append(("engine/" if core and path.startswith("actions/") else "") + path)
+
+    # a kept version nothing calls any more goes (the other half of a pair only with its first half)
+    if not core and acts.is_dir():
+        named = set(out["kept"].values())
+        for p in _scripts(root):
+            action_refs(_obj(p), named)
+        for x in list(named):
+            partner = _partner(_obj(acts / f"{x}.json")) if VERSION.match(x) else None
+            if partner:
+                named.add(partner)
+        for p in sorted(acts.glob("*__v*.json")):
+            if VERSION.match(p.stem) and p.stem not in named:
+                p.unlink()
+                out["removed"].append(f"actions/{p.name}")
+    return out
+
+
+def make_handler(root: Path, hero: str | None, engine: dict[str, Path], core: bool = False):
+    now = {"root": root.resolve(), "hero": hero}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):            # (quiet: the page asks for many files)
@@ -135,8 +262,14 @@ def make_handler(root: Path, hero: str | None, engine: dict[str, Path]):
             p = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)
             if p in ("/", "/index.html"):
                 return self._file(PAGE / "index.html")
+            root = now["root"]
             if p == "/master-config.js":
-                conf = {"pack": "/engine/workshop.pck", "recipe": "/recipe.json", "engine": "/lab/engine/index", "save": "/save", "title": title}
+                known = workshop.known_worlds(root)
+                titles = [workshop.world_title(w) for w in known]
+                # (two worlds of one title: the folder tells them apart)
+                worlds = [{"title": t if titles.count(t) == 1 else f"{t} · {w.name}", "current": w == root} for w, t in zip(known, titles)]
+                conf = {"pack": "/engine/workshop.pck", "recipe": "/recipe.json", "engine": "/lab/engine/index", "save": "/save",
+                        "usage": "/usage", "title": workshop.world_title(root), "worlds": worlds}
                 return self._send(f"window.tadamMaster = {json.dumps(conf, ensure_ascii=False)};\n".encode("utf-8"), TYPES[".js"])
             if p == "/lab/engine/index.js":
                 return self._file(engine["js"])
@@ -146,9 +279,19 @@ def make_handler(root: Path, hero: str | None, engine: dict[str, Path]):
                 return self._file(engine["pack"])
             if p == "/recipe.json":
                 try:
-                    return self._json(workshop.web_recipe(root, hero, base_url="/world"))
+                    return self._json(workshop.web_recipe(root, now["hero"], base_url="/world", proof_url="/proof", core=core))
                 except Exception as e:          # (a broken world: the page says why)
                     return self._json({"error": str(e)}, 500)
+            if p == "/usage":
+                q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                aid = (q.get("action") or [""])[0]
+                return self._json({"episodes": [], "scenes": 0} if core else usage(root, aid))
+            if p.startswith("/proof/"):
+                base = proof.root().resolve()
+                target = (base / p[len("/proof/"):]).resolve()
+                if not target.is_relative_to(base):
+                    return self._send(b"no", "text/plain", 403)
+                return self._file(target)
             if p.startswith("/world/"):
                 target = (root / p[len("/world/"):]).resolve()
                 if not target.is_relative_to(root):
@@ -160,12 +303,21 @@ def make_handler(root: Path, hero: str | None, engine: dict[str, Path]):
             return self._file(target)
 
         def do_POST(self) -> None:
-            if urllib.parse.urlsplit(self.path).path != "/save":
+            p = urllib.parse.urlsplit(self.path).path
+            if p not in ("/save", "/switch"):
                 return self._send(b"not found", "text/plain", 404)
             try:
                 n = int(self.headers.get("content-length") or 0)
                 body = json.loads(self.rfile.read(min(n, 8 << 20)).decode("utf-8")) if n else {}
-                return self._json({"written": save_files(root, body.get("files"))})
+                if p == "/switch":
+                    worlds = workshop.known_worlds(now["root"])
+                    i = body.get("n")
+                    if not isinstance(i, int) or not 0 <= i < len(worlds):
+                        raise MasterError("no such world")
+                    now["root"], now["hero"] = worlds[i].resolve(), None
+                    workshop.remember(now["root"])
+                    return self._json({"world": workshop.world_title(now["root"])})
+                return self._json(save_files(now["root"], body.get("files"), body.get("keepOld"), core=core))
             except (MasterError, ValueError) as e:
                 return self._json({"error": str(e)}, 400)
 
@@ -173,7 +325,7 @@ def make_handler(root: Path, hero: str | None, engine: dict[str, Path]):
 
 
 def serve(root: Path | str, hero: str | None = None, port: int = 0, open_browser: bool = True, pack: str | None = None,
-          log=print) -> None:
+          core: bool = False, log=print) -> None:
     root = Path(root)
     if not (root / "world.json").is_file():
         raise MasterError(f"{root} is not a world folder (no world.json)")
@@ -182,7 +334,8 @@ def serve(root: Path | str, hero: str | None = None, port: int = 0, open_browser
         engine["pack"] = Path(pack).resolve()
         if not engine["pack"].is_file():
             raise MasterError(f"no pack {pack}")
-    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(root, hero, engine))
+    workshop.remember(root)
+    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(root, hero, engine, core))
     url = f"http://127.0.0.1:{server.server_port}/#master"
     log(f"the master mode of {workshop.world_title(root) or root.name}: {url}  (Ctrl+C to stop)")
     if open_browser:
