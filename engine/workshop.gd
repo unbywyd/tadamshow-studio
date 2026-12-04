@@ -242,11 +242,13 @@ func _ready() -> void:
 		if str(part.get("world", "")) == "picture" and part.has("background"):
 			var psz := _picture_size(_scene_file(str(part["background"])))
 			if psz.x > 0.0:
-				var ww: float = SIZE.y * clampf(float(part.get("scale", 1.0)), 0.3, 4.0) * psz.x / psz.y
+				var sc: float = clampf(float(part.get("scale", 1.0)), 0.3, 4.0)
+				var ww: float = SIZE.y * sc * psz.x / psz.y
 				if ww > SIZE.x * 1.05:
 					_wide = true
+					# (spread over what the camera sees: a place sized `sc` shows sc of the stage's width)
 					for a: Dictionary in acts:
-						a["x"] = float(loc_view["x"]) + (float(a["x"]) - 0.5) * SIZE.x / ww
+						a["x"] = float(loc_view["x"]) + (float(a["x"]) - 0.5) * SIZE.x * minf(sc, 1.0) / ww
 		for key: String in part:
 			preset[key] = part[key]
 		# (the pieces moved in the «Локация» mode and not saved yet stay where they were put)
@@ -2310,7 +2312,7 @@ func _copy_log(i: int) -> void:
 			("  " + JSON.stringify(e["data"])) if e.has("data") else ""])
 	if i < 0:
 		lines.append("Журнал файлом: " + str(cfg.get("state_dir", "")).path_join("log.jsonl"))
-	DisplayServer.clipboard_set("\n".join(lines))
+	_clip("\n".join(lines))
 	_say("Скопировано для ИИ: %s. Вставьте в чат." % ("строка журнала" if i >= 0 else "весь журнал"))
 
 
@@ -2318,6 +2320,15 @@ func _copy_log(i: int) -> void:
 ## turn), a picture is taken without the dots and kept beside the poses (.tadam/workshop/shots/), and the
 ## clipboard gets the rubric, the hero, the pose in words and in numbers, the timing, and the picture's path.
 var _copying := false
+
+
+## Text for the assistant: the clipboard of the window; on a page an event (ai_text) the page copies (a browser
+## lets a page, not the engine, write its clipboard).
+func _clip(text: String) -> void:
+	if OS.has_feature("web"):
+		_emit("ai_text", {"text": text})
+	else:
+		DisplayServer.clipboard_set(text)
 
 
 func _copy_for_ai(which: int) -> void:
@@ -2328,7 +2339,7 @@ func _copy_for_ai(which: int) -> void:
 	var keep := pose_now.duplicate(true)
 	var keep_pair: Array = pair_pose.duplicate(true)
 	var keep_sel := _sel
-	var dir: String = str(cfg.get("state_dir", "")).path_join("shots")
+	var dir: String = str(cfg.get("state_dir", "")).path_join("shots") if str(cfg.get("state_dir", "")) != "" else "user://shots"
 	DirAccess.make_dir_recursive_absolute(dir)
 	var idx: Array = [which] if which >= 0 else range(poses.size())
 	_say("Снимаю %s…" % ("позу %d" % (which + 1) if which >= 0 else "позы"))
@@ -2390,7 +2401,7 @@ func _copy_for_ai(which: int) -> void:
 			else:
 				lines.append("   числами: %s" % JSON.stringify(p2["pose"]))
 		lines.append("Все позы файлом: %s · черновик действия: tadam action from-poses <id> --title \"…\"" % str(cfg.get("state_dir", "")).path_join("poses.json"))
-	DisplayServer.clipboard_set("\n".join(lines))
+	_clip("\n".join(lines))
 	_log("copy", "скопировано для ИИ: %s" % ("поза %d" % (which + 1) if which >= 0 else "все позы (%d)" % poses.size()))
 	_copying = false
 	_say("Скопировано для ИИ: %s. Вставьте в чат." % ("поза %d с картинкой" % (which + 1) if which >= 0 else "все позы с раскадровкой"))
@@ -3485,6 +3496,8 @@ func state() -> Dictionary:
 	st["log"] = _log_lines.slice(maxi(0, _log_lines.size() - 80)).map(func(e: Dictionary) -> Dictionary:
 		return {"t": e.get("t", ""), "kind": LOG_KINDS.get(e.get("kind", ""), e.get("kind", "")), "text": e.get("text", "")})
 	st["catalog_n"] = _catalog_n
+	st["views_have"] = _views_of(_hero_def(hero_id))
+	st["ready"] = _hero_def(hero_id).get("ready", {})
 	# «Локация» (docs/master-mode-tz.md М4): where the camera's window is on the strip of the whole place, and every
 	# piece where it stands now (moved and not saved too), all in shares of the place
 	if tab == 2 and _locedit != null and camera != null and camera.on and world.x > 0.0:
@@ -3791,6 +3804,15 @@ func run(line: String) -> void:
 						_delete_pose(ci)
 					"select":
 						_select_pose(ci)
+					"replace":                 # as «Заменить позу N на то, как стоит герой сейчас» does
+						if row == "pair":
+							_pair_store()
+							poses[ci]["pose"] = _in_angles(_pose_for(0), _pair_actor(0))
+							poses[ci]["partner"] = _in_angles(_pose_for(1), _pair_actor(1))
+						else:
+							poses[ci]["pose"] = _in_angles(pose_now)
+							poses[ci].erase("partner")
+						_log("pose", "заменена поза %d: %s" % [ci + 1, _pose_words(poses[ci]["pose"])], poses[ci])
 				_fill_poses()
 				_save_poses()
 		"clear":                       # clear: as «Очистить» does (the pose cards)
@@ -3798,6 +3820,9 @@ func run(line: String) -> void:
 			_sel = -1
 			_fill_poses()
 			_save_poses()
+		"view":                        # view:<front|left|right|back>: as «Вид» does (every hero turns)
+			for vid: String in actors:
+				_command({"who": vid, "turn": bits[1]})
 		"energy":                      # energy:<0.5..1.6>: as «Сила» does (the chosen action plays again)
 			_energy = clampf(float(bits[1]), 0.5, 1.6)
 			_replay()

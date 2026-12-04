@@ -115,6 +115,7 @@ def build_parser() -> argparse.ArgumentParser:
                                              "prints its state and its events after them as JSON")
     wk.add_argument("--wait", type=float, default=20.0, help="with `run`: seconds to wait for the window")
     wk.add_argument("--fix", action="store_true", help="with `pose`: keep the pose of the moment in the list")
+    wk.add_argument("--panel", action="store_true", help="the old panel of buttons beside the scene (people: tadam master)")
     wk.add_argument("--core", action="store_true", help="the owner's mode in the kit's own clone: save into the core "
                                                        "library (engine/actions)")
     wk.add_argument("--json", action="store_true")
@@ -1069,9 +1070,10 @@ def cmd_workshop(a) -> int:
         if not (kit_root() / ".git").exists():
             _out("tadam: --core works only in a clone of the kit's repository (the core library is the owner's)")
             return 2
-    workshop.open_window(root, a.what, a.core)
+    workshop.open_window(root, a.what, a.core, panel=a.panel)
     _out("the workshop is open" + (f" on {root}" if root else " on the proof bodies (no world here)")
-         + ": `tadam workshop pose` reads the pose of the moment, `--fix` keeps it")
+         + ": `tadam workshop run <commands>` drives it, `tadam workshop pose` reads the pose"
+         + ("" if a.panel or a.core else "; the buttons for people are in the browser: `tadam master`"))
     return 0
 
 

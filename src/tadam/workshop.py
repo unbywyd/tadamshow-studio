@@ -225,9 +225,12 @@ def command(cfg_file: Path, window: tuple[int, int] = WINDOW) -> list[str]:
             "--position", "60,30", "res://workshop.tscn", "--", f"--config={Path(cfg_file).as_posix()}"]
 
 
-def open_window(root: Path | str | None, hero: str | None = None, core: bool = False, wait: bool = False):
+def open_window(root: Path | str | None, hero: str | None = None, core: bool = False, wait: bool = False, panel: bool = False):
+    """The workshop window: the scene, driven by commands (`tadam workshop run`); people use `tadam master` (the
+    browser). `panel`: the old panel of buttons beside the scene (what only it has: the proof bodies, the core library)."""
     engine.ensure_imported()
     cfg = config(root, hero, core)
+    cfg["panel"] = bool(panel or core)
     if root is not None:
         remember(root)
     base = state_dir(root) if root is not None else engine_dir().parent / "out" / "workshop"
