@@ -1676,7 +1676,8 @@ static func _facing_arm(a: Actor, x: float) -> String:
 
 ## An action for two (its "pair": {"gap": arm lengths between the bodies' sides, "partner": the other's action,
 ## "view": "front" (side by side, facing us) | "face" (face to face, in profile where they have one), "over": true
-## (this one is drawn over the other: its arm round the other's shoulders)}).
+## (this one is drawn over the other: its arm round the other's shoulders), "depth": how much further back this one
+## stands than the other, a share of the ground's depth (- = nearer)}).
 func _pair_command(a: Actor, line: Dictionary) -> void:
 	var b: Actor = actors.get(str(line["with"]), null)
 	if b == null or b == a:
@@ -1694,11 +1695,12 @@ func _pair_command(a: Actor, line: Dictionary) -> void:
 	else:
 		gap += _half_width(a) + _half_width(b) * space.scale_at(b.z) / maxf(space.scale_at(a.z), 0.001)
 	var want_x: float = them.x + (-gap if left_of else gap)
-	if not line.get("_near", false) and (absf(want_x - me.x) > 0.12 * a.arm or absf(b.z - a.z) > 0.05 * a.leg):
+	var want_z: float = clampf(b.z + float(pair.get("depth", 0.0)) * space.depth, 0.0, space.depth)
+	if not line.get("_near", false) and (absf(want_x - me.x) > 0.12 * a.arm or absf(want_z - a.z) > 0.05 * a.leg):
 		var then := line.duplicate()
 		then["_near"] = true
 		var go := {"who": a.id, "go": (space.vx + (want_x - space.vx) * space.scale_at(a.z)) / world.x,
-				"depth": b.z / maxf(space.depth, 1.0), "_next": then}
+				"depth": want_z / maxf(space.depth, 1.0), "_next": then}
 		go["then"] = ("right" if left_of else "left") if face else "front"
 		_command(go)
 		return

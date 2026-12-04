@@ -76,6 +76,7 @@ static var hero_id := ""            # (in a pair: the one on the left, who leads
 static var partner_id := ""         # a pair: the one on the right
 static var pair_x: Array = [0.37, 0.63]   # a pair: where each stands, a share of the stage's width (dragged by
                                     # the handle under its feet, or the «Расстояние» slider)
+static var pair_depth: Array = [0.0, 0.0]   # a pair: how far back each stands (a share of the ground's depth)
 static var pair_front := 0          # a pair: who is drawn in front where they overlap (0 the left one, 1 the right one)
 static var pair_edit := 0           # a pair: whose pose the dots change (0 the left one, 1 the right one)
 static var pair_pose: Array = [{}, {}]   # a pair: the pose of each (pose_now is the edited one's)
@@ -128,8 +129,8 @@ var _tiles: VBoxContainer
 var _tile_of: Dictionary = {}       # action id -> its button
 var _search: LineEdit
 var _how_card: Control
-var _front_seg: HBoxContainer
-var _behind_seg: HBoxContainer       # a pair: which arm goes behind the other hero ("behind": "partner")
+var _layer_segs := {}                # «Кто перед кем»: row key -> [its buttons, their values]
+var _layers_title: Label
 var _look_rows: Dictionary = {}        # "arm_r" -> the list of hand drawings to pick from
 var _look_btns: Dictionary = {}        # "arm_r" -> the picker's middle button (the look's picture and name)
 var _look_last := "arm_r"              # the picker the arrow keys turn (the last one used or under the mouse)
@@ -206,6 +207,8 @@ func _ready() -> void:
 		if row == "pair":                        # (a pair: side by side, as far apart as the slider says)
 			x = float(pair_x[i])
 		acts.append({"id": h["id"], "puppet": h["dir"], "x": x, "height": float(h.get("height", 0.36)) * k})
+		if row == "pair" and float(pair_depth[i]) > 0.0:
+			acts[-1]["depth"] = float(pair_depth[i])
 	preset = {"floor": 0.84, "seconds": 99999, "actors": acts, "items": [], "script": []}
 	# in a location (docs/environment-tz.md О2): its base, far layers, pieces, living background and light, as a shot
 	# on it has them; the heroes stand on its floor
@@ -1472,27 +1475,8 @@ func _poses_page() -> Control:
 	dots.tooltip_text = "Показать или спрятать точки на герое"
 	actions_row.add_child(dots)
 	box.add_child(actions_row)
-	# which arm is drawn over the other (a hand raised across the body, over the other arm)
-	var fr := "r" if bool(pose_now.get("arm_r", {}).get("front", false)) else ("l" if bool(pose_now.get("arm_l", {}).get("front", false)) else "")
-	_front_seg = _seg([["Как нарисовано", ""], ["Слева на экране", "l"], ["Справа на экране", "r"]], fr, func(v: String) -> void:
-		for ch: String in ["arm_l", "arm_r"]:
-			if pose_now.get(ch, null) is Dictionary:
-				if ch.right(1) == v:
-					pose_now[ch]["front"] = true
-				else:
-					pose_now[ch].erase("front")
-		_apply_pose()
-		_say("Спереди: %s." % {"": "как нарисовано", "r": "рука справа на экране", "l": "рука слева на экране"}[v]), "Tile")
-	box.add_child(_line("Спереди", _front_seg))
-	if row == "pair":                          # (who covers whom where they overlap: the saved action's pair.over)
-		box.add_child(_line("Впереди", _seg([[str(_hero_def(hero_id).get("title", hero_id)) + " (слева)", 0], [str(_hero_def(partner_id).get("title", partner_id)) + " (справа)", 1]],
-			pair_front, func(k: int) -> void:
-				pair_front = k
-				_pair_order()
-				_say("Впереди: %s." % ("левый" if k == 0 else "правый")), "Tile")))
-	if row == "pair":                          # (an arm round the other one's back: from the shoulder behind them)
-		_behind_seg = _seg([["Нет", ""], ["Рука слева на экране", "l"], ["Справа на экране", "r"], ["Обе", "lr"]], _behind_now(), _set_behind, "Tile")
-		box.add_child(_line("За партнёра", _behind_seg))
+	# WHO IS IN FRONT OF WHOM, for the hero whose pose is edited (_layers_block)
+	box.add_child(_layers_block())
 	# the hand's drawing, picked and held in the pose (otherwise the engine picks it by where the hand is)
 	_look_rows.clear()
 	_look_btns.clear()
@@ -2554,20 +2538,6 @@ func _show_looks() -> void:
 		_paint_look(ch)
 
 
-## Arms of the edited hero's pose sent behind the other hero ("l", "r", "lr") or back in front ("").
-func _set_behind(v: String) -> void:
-	for ch: String in ["arm_l", "arm_r"]:
-		if not (pose_now.get(ch, null) is Dictionary):
-			pose_now[ch] = {}
-		if v != "" and ch.right(1) in v:
-			pose_now[ch]["behind"] = "partner"
-		else:
-			pose_now[ch].erase("behind")
-	_apply_pose()
-	_show_front()
-	_say("За партнёра: %s." % {"": "ни одной руки", "l": "рука слева на экране", "r": "рука справа на экране", "lr": "обе руки"}.get(v, v))
-
-
 ## A pair: the one in front drawn over the other where they overlap (as a film does it: pair.over).
 func _pair_order() -> void:
 	if row != "pair":
@@ -2580,26 +2550,114 @@ func _pair_order() -> void:
 	b.bias = -a.bias
 
 
-## Which arms of the pose go behind the other hero: "", "l", "r" or "lr".
-func _behind_now() -> String:
-	var out := ""
-	for s: String in ["l", "r"]:
-		if str(pose_now.get("arm_" + s, {}).get("behind", "")) == "partner":
-			out += s
-	return out
-
-
 func _show_front() -> void:
 	_show_looks()
-	if _behind_seg != null and is_instance_valid(_behind_seg):
-		var bn := _behind_now()
-		for b: Button in _behind_seg.get_children():
-			b.set_pressed_no_signal(["", "l", "r", "lr"][b.get_index()] == bn)
-	if _front_seg == null:
-		return
-	var fr := "r" if bool(pose_now.get("arm_r", {}).get("front", false)) else ("l" if bool(pose_now.get("arm_l", {}).get("front", false)) else "")
-	for b: Button in _front_seg.get_children():
-		b.set_pressed_no_signal(["", "l", "r"][b.get_index()] == fr)
+	_show_layers()
+
+
+# ----------------------------------------------------------------------------- who is in front of whom
+
+## The block «Кто перед кем» of the edited hero: the whole hero against the other one and how far back it stands (a
+## pair), each arm (over its body, over the other arm, behind its back, behind the other hero), its legs. Each row
+## says where it goes in the pose ("front", "behind", legs "front") or in the pair (pair.over, pair.depth).
+func _layers_block() -> VBoxContainer:
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 8)
+	_layer_segs.clear()
+	_layers_title = _note("", 18)
+	col.add_child(_layers_title)
+	var other := _layer_other()
+	if row == "pair":
+		_layer_row(col, "Весь герой", "whole", [["перед: " + other, "front"], ["за: " + other, "back"]])
+		col.add_child(_line("План", _slider(0.0, 1.0, float(pair_depth[pair_edit]), "%.2f", func(v: float) -> void:
+			pair_depth[pair_edit] = v, func() -> void:
+			_log("pair", "план %s: %.2f" % [_layer_me(), float(pair_depth[pair_edit])])
+			_reload())))
+		col.add_child(_help("План: 0 — у переднего края сцены, больше — дальше вглубь (меньше и выше). Есть на сцене с глубиной (локации)."))
+	for ch: String in ["arm_r", "arm_l"]:
+		var opts: Array = [["спереди", ""], ["поверх другой", "over"], ["за спиной", "body"]]
+		if row == "pair":
+			opts.append(["за: " + other, "partner"])
+		_layer_row(col, "Рука справа" if ch == "arm_r" else "Рука слева", ch, opts)
+	_layer_row(col, "Ноги", "legs", [["как нарисовано", ""], ["правая спереди", "r"], ["левая спереди", "l"]])
+	_show_layers()
+	return col
+
+
+func _layer_row(col: VBoxContainer, title: String, key: String, opts: Array) -> void:
+	var seg := _seg(opts, _layer_now(key), func(v: String) -> void: _set_layer(key, v), "Tile")
+	_layer_segs[key] = [seg, opts.map(func(o: Array) -> String: return str(o[1]))]
+	col.add_child(_line(title, seg))
+
+
+## The edited hero's name, and the other one's in a pair.
+func _layer_me() -> String:
+	var id: String = partner_id if row == "pair" and pair_edit == 1 else hero_id
+	return str(_hero_def(id).get("title", id))
+
+
+func _layer_other() -> String:
+	var id: String = hero_id if pair_edit == 1 else partner_id
+	return str(_hero_def(id).get("title", id))
+
+
+## What a row of «Кто перед кем» says now.
+func _layer_now(key: String) -> String:
+	if key == "whole":
+		return "front" if pair_front == pair_edit else "back"
+	if key == "legs":
+		return str((pose_now["legs"] as Dictionary).get("front", "")) if pose_now.get("legs", null) is Dictionary else ""
+	var arm: Dictionary = pose_now[key] if pose_now.get(key, null) is Dictionary else {}
+	var bh := str(arm.get("behind", ""))
+	if bh in ["body", "partner"]:
+		return bh
+	return "over" if bool(arm.get("front", false)) else ""
+
+
+## A row of «Кто перед кем» set: into the pose (arms, legs) or the pair (the whole hero).
+func _set_layer(key: String, v: String) -> void:
+	if key == "whole":
+		pair_front = pair_edit if v == "front" else 1 - pair_edit
+		_pair_order()
+		_say("Впереди: %s." % (_layer_me() if v == "front" else _layer_other()))
+	elif key == "legs":
+		if not (pose_now.get("legs", null) is Dictionary):
+			pose_now["legs"] = {}
+		if v == "":
+			pose_now["legs"].erase("front")
+		else:
+			pose_now["legs"]["front"] = v
+		_apply_pose()
+		_say("Ноги: %s." % {"": "как нарисовано", "r": "правая спереди", "l": "левая спереди"}.get(v, v))
+	else:
+		for ch: String in ["arm_l", "arm_r"]:
+			if not (pose_now.get(ch, null) is Dictionary):
+				pose_now[ch] = {}
+		var arm: Dictionary = pose_now[key]
+		arm.erase("front")
+		arm.erase("behind")
+		if v == "over":
+			arm["front"] = true
+			pose_now["arm_l" if key == "arm_r" else "arm_r"].erase("front")    # (one arm over the other)
+		elif v in ["body", "partner"]:
+			arm["behind"] = v
+		_apply_pose()
+		_say("%s: %s." % ["Рука справа" if key == "arm_r" else "Рука слева",
+			{"": "спереди", "over": "поверх другой руки", "body": "за спиной", "partner": "за: " + _layer_other()}.get(v, v)])
+	_show_layers()
+
+
+func _show_layers() -> void:
+	if _layers_title != null and is_instance_valid(_layers_title):
+		_layers_title.text = "Кто перед кем — %s" % _layer_me()
+	for key: String in _layer_segs:
+		var seg: HBoxContainer = _layer_segs[key][0]
+		if not is_instance_valid(seg):
+			continue
+		var vals: Array = _layer_segs[key][1]
+		var now := _layer_now(key)
+		for b: Button in seg.get_children():
+			b.set_pressed_no_signal(vals[b.get_index()] == now)
 
 
 ## A pose as it plays: what it does not say (a shoulder, the head's drop) is at rest, not left where it was.
@@ -2719,6 +2777,8 @@ static func mirror_pose(p: Dictionary) -> Dictionary:
 				lg[key + "_l"] = r
 			if l != null:
 				lg[key + "_r"] = l
+		if str(lg.get("front", "")) in ["l", "r"]:
+			lg["front"] = "r" if lg["front"] == "l" else "l"
 		if lg.has("shift"):
 			lg["shift"] = -float(lg["shift"])
 		out["legs"] = lg
@@ -2858,6 +2918,8 @@ func _save_pair(id: String, title: String, dir: String, core: bool) -> void:
 	var lead := poses_action(_half_list(0), id, name, rest_pose(a))
 	lead["group"] = "two"
 	lead["pair"] = {"gap": gap, "view": "front", "partner": id_b, "over": pair_front == 0}
+	if absf(float(pair_depth[0]) - float(pair_depth[1])) > 0.005:
+		lead["pair"]["depth"] = snappedf(float(pair_depth[0]) - float(pair_depth[1]), 0.01)
 	var half_b: Array = _half_list(1)
 	for e: Dictionary in half_b:
 		e["pose"] = mirror_pose(e["pose"])
@@ -3371,13 +3433,24 @@ func _scripted() -> void:
 			"over":                        # over:0 / over:1: as the «Впереди» buttons do (who is in front in a pair)
 				pair_front = int(bits[1])
 				_pair_order()
-			"behind":                      # behind:r / behind:l / behind:lr / behind: : as the «За партнёра» buttons do
-				_set_behind(bits[1] if bits.size() > 1 else "")
-			"front":                       # front:r / front:l / front: (as drawn): as the «Спереди» buttons do
+			"layer":                       # layer:<whole|arm_r|arm_l|legs>:<value>: as the «Кто перед кем» buttons do
+				_set_layer(bits[1], bits[2] if bits.size() > 2 else "")
+			"depth":                       # depth:<k>:<share>: as the «План» slider does (a pair)
+				pair_depth[int(bits[1])] = float(bits[2])
+				_reload()
+			"behind":                      # behind:r / behind:l / behind: : an arm behind the other hero
+				for ch: String in ["arm_l", "arm_r"]:
+					if bits.size() > 1 and ch.right(1) in bits[1]:
+						_set_layer(ch, "partner")
+					elif _layer_now(ch) == "partner":
+						_set_layer(ch, "")
+			"front":                       # front:r / front:l / front: : that arm over the other
 				var fv: String = bits[1] if bits.size() > 1 else ""
-				for b: Button in _front_seg.get_children():
-					if ["", "l", "r"][b.get_index()] == fv:
-						b.emit_signal("pressed")
+				for ch: String in ["arm_l", "arm_r"]:
+					if fv != "" and ch.right(1) == fv:
+						_set_layer(ch, "over")
+					elif _layer_now(ch) == "over":
+						_set_layer(ch, "")
 			"copy":                        # copy:<n> (0 = all): as the «Для ИИ» buttons do
 				_copy_for_ai(int(bits[1]) - 1)
 			"clip":                        # clip:<file>: what the clipboard holds now

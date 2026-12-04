@@ -16,6 +16,7 @@ extends RefCounted
 ##
 ## Values (any number may also be { "base": v, "amp": a, "rate": hz, "phase": cycles }, an oscillation):
 ##   legs  drop: leg lengths down (a squat)   shift: leg lengths to the side   jump: height in leg lengths (once)
+##         front: "l" / "r" = that leg drawn over the other (crossed legs), the whole leg from the hip
 ##         foot_l / foot_r: [out, up] leg lengths from where the foot stands
 ##         walk: leg lengths to walk (forward in profile, to the right seen from the front; negative = back / left),
 ##               with "speed" in leg lengths a second; the phase lasts as long as the walk
@@ -37,6 +38,8 @@ extends RefCounted
 ##         contact: true = may touch the body
 ##         front: true = this arm is drawn over the other one (a hand raised across the body, over the other arm)
 ##         hand_front: true = the hand alone is drawn over its sleeve and over a thing worn over the sleeves (a pipe)
+##         behind: "body" = the whole arm from the shoulder behind its own body (a hand behind the back);
+##                 "partner" = behind the other hero (a hand round a partner's back: stage.gd, a layer just under them)
 ##      or, instead of "at", the arm's own ANGLES (what is written is what is seen: the engine guesses nothing):
 ##         raise: degrees, 0 hanging straight down, 90 out level, 180 straight up, < 0 across the body
 ##         elbow: degrees (a NUMBER here), 0 straight, + the forearm turns on the way the arm rises (up when the
@@ -664,6 +667,8 @@ func _mirror_legs(v: Variant) -> Variant:
 	if not (v is Dictionary):
 		return v
 	var d: Dictionary = (v as Dictionary).duplicate(true)
+	if d.get("front", "") is String and d.get("front", "") in ["l", "r"]:
+		d["front"] = "r" if d["front"] == "l" else "l"
 	if d.has("shift"):
 		d["shift"] = _negate(d["shift"])
 	for key: String in ["hip", "knee"]:               # (their angles are measured outward: only the sides swap)
@@ -826,6 +831,8 @@ func _next_phase(r: Run) -> void:
 			_seated = bool(r.spec.get("seated", false))     # (a whole sit-down, on the way down and up too)
 		if ch == "legs" and bool(c.now.get("free", false)):
 			_seated = true                                  # (free legs carry no weight: the floor holds the body)
+		if ch == "legs":
+			c.now["front"] = str(c.goal.get("front", ""))    # "l" / "r": that leg drawn over the other (crossed legs)
 		if ch.begins_with("arm") and c.goal.has("aim"):
 			c.goal["aim_w"] = 1.0
 		elif ch.begins_with("arm") and c.goal.has("at"):
@@ -1454,6 +1461,13 @@ func _apply() -> void:
 			var lift: Vector2 = lg[f]
 			var s := _sign(f)
 			p.set_target(f, (foot_home[f] as Vector2) + Vector2(lift.x * s, -lift.y) * leg)
+	# the legs: one drawn over the other ("front": "l" / "r"), the whole leg from the hip, still under the pelvis
+	var lc: Chan = chans["legs"]
+	var lf: String = str(lc.now.get("front", "")) if lc.owner != null else ""
+	for sd: String in ["l", "r"]:
+		var th: Variant = p.parts.get("thigh_" + sd, null)
+		if th != null:
+			th.node.z_index = 5 if lf == sd else 0
 	for ch in ["arm_l", "arm_r"]:
 		var c: Chan = chans[ch]
 		var h: String = "hand_" + ch.right(1)
@@ -1461,6 +1475,9 @@ func _apply() -> void:
 		# an arm said "front" is drawn over the other arm (both are on one layer as drawn)
 		var lift_z: int = 8 if c.owner != null and bool(c.now.get("front", false)) else 0
 		var arm_chain: Variant = p.chains[h]
+		# "behind": "body": the whole arm from the shoulder behind its own body (a hand behind the back); its rivets
+		# and glove go with it ("partner": stage.gd moves it under the other hero)
+		arm_chain.a.node.z_index = -60 if c.owner != null and str(c.now.get("behind", "")) == "body" else 0
 		for part: Variant in [arm_chain.a, arm_chain.b, arm_chain.end]:
 			part.sprite.z_index = part.z + lift_z
 		if arm_chain.end.over != null:
