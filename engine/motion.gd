@@ -73,6 +73,8 @@ const DT := 1.0 / 60.0
 const CHANNELS := ["legs", "body", "head", "arm_l", "arm_r"]
 const CROSS_REACH := 0.86        # how far out a hand is while its elbow changes sides (arm lengths)
 const CROSS_LINE := 1.176        # radians: the line out and steeply down from the shoulder where it changes (puppet.gd POLE_DOWN)
+## the master's «Кисть»: a hand drawn over its sleeve ("over") or in it ("under") whatever the action says
+var hand_layer: Dictionary = {}
 const RAMP := 0.2                # seconds an oscillation takes to grow to full size
 const RELEASE_TIME := 0.45       # seconds back to rest when an action is let go without a return phase
 const FLOOR_GAP := 0.12          # arm lengths a wrist stays above the floor
@@ -1484,6 +1486,12 @@ func _apply() -> void:
 			arm_chain.end.over.z_index = arm_chain.b.z + 1 + lift_z
 		# "hand_front": the HAND alone over its sleeve and what is worn over the sleeves (fingers on a pipe)
 		var hand_front: bool = c.owner != null and bool(c.now.get("hand_front", false))
+		if hand_layer.has(ch):                  # (the master's «Кисть»: over the sleeve / in it, whatever the action says)
+			hand_front = str(hand_layer[ch]) == "over"
+			if not hand_front:                  # in it: just under the sleeve, wherever the sleeve is (tucked behind a guitar)
+				arm_chain.end.sprite.z_index = arm_chain.b.sprite.z_index - 1
+				if arm_chain.end.over != null:
+					arm_chain.end.over.z_index = arm_chain.b.sprite.z_index - 1
 		if hand_front:
 			arm_chain.end.sprite.z_index = arm_chain.b.z + 3 + lift_z
 			if arm_chain.end.over != null:

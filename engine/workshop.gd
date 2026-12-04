@@ -91,6 +91,7 @@ static var location := ""           # the LOCATION the heroes stand in (a set of
 static var hand_custom: Dictionary = {}     # (static: kept when the stage is made again)
 static var hand_arm := "arm_r"
 static var hand_cam := 0.0
+static var hand_layer: Dictionary = {}       # arm -> "over" / "under" (none: as the action says)
 var _hand_done := false
 static var loc_view := {"x": 0.5, "y": 0.55, "zoom": 1.0}   # «Локация» mode: where the camera looks (shares, times the widest)
 static var loc_sel := ""            # «Локация» mode: the chosen piece
@@ -669,7 +670,7 @@ func _process(delta: float) -> void:
 		_dots.queue_redraw()
 	if _wide and tab != 2:
 		_cam_line = {"camera": "wide"}             # (the heroes in view)
-	if not _hand_done and not hand_custom.is_empty() and not actors.is_empty():
+	if not _hand_done and not (hand_custom.is_empty() and hand_layer.is_empty()) and not actors.is_empty():
 		_hand_done = true
 		_hand_apply()
 	if hand_cam > 0.0 and tab != 2 and _main() != null:
@@ -3463,6 +3464,15 @@ func _write_state() -> void:
 ## «Кисть»: the hands being made onto every hero in view (again after a reload: new puppets).
 func _hand_apply() -> void:
 	for a: Actor in actors.values():
+		a.motion.hand_layer = hand_layer.duplicate()
+		# (and drawn so at once: a paused stage does not step, motion.gd sets the layers only when it does)
+		for arm: String in hand_layer:
+			var chain: Variant = a.puppet.chains.get("hand_" + arm.right(1), null)
+			if chain != null:
+				var z: int = maxi(chain.b.z, chain.b.sprite.z_index) + 3 if hand_layer[arm] == "over" else chain.b.sprite.z_index - 1
+				chain.end.sprite.z_index = z
+				if chain.end.over != null:
+					chain.end.over.z_index = z
 		for arm: String in ["arm_r", "arm_l"]:
 			var hp: Object = a.puppet.parts.get("hand_r" if arm == "arm_r" else "hand_l")
 			if hp != null and hp.h3d != null:
@@ -3491,7 +3501,7 @@ func state() -> Dictionary:
 	st["proof"] = (cfg.get("proof", []) as Array).map(func(h: Dictionary) -> String: return str(h.get("id", "")))
 	st["proof_pick"] = proof_pick
 	st["core"] = bool(cfg.get("core", false))
-	st["hand"] = {"arm": hand_arm, "cam": hand_cam, "custom": hand_custom, "looks": HAND3D_GD.LOOKS}
+	st["hand"] = {"arm": hand_arm, "cam": hand_cam, "custom": hand_custom, "layer": hand_layer, "looks": HAND3D_GD.LOOKS}
 	var ltitles := {}
 	for l: Dictionary in cfg.get("locations", []):
 		ltitles[str(l.get("id", ""))] = str(l.get("title", l.get("id", "")))
@@ -3926,6 +3936,12 @@ func run(line: String) -> void:
 					else:
 						pose[two[0]] = float(two[1])
 				hand_custom[bits[1]] = pose
+			_hand_apply()
+		"hlayer":                      # hlayer:<arm>:<over|under|auto>: «Кисть» - the hand over its sleeve or in it
+			if bits.size() > 2 and bits[2] in ["over", "under"]:
+				hand_layer[bits[1]] = bits[2]
+			else:
+				hand_layer.erase(bits[1])
 			_hand_apply()
 		"hcam":                        # hcam:<zoom> (0 = off): the camera on the hand being made
 			hand_cam = float(bits[1]) if bits.size() > 1 else 0.0
