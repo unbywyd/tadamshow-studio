@@ -414,7 +414,7 @@ func save() -> void:
 	out.store_string(JSON.stringify(st, " ", false) + "\n")
 	out.close()
 	ws._log("location", "локация «%s»: сохранено предметов %d" % [str(loc.get("title", loc["id"])), n])
-	ws._say("Готово: в «%s» записаны места %d предм. (%s)%s. Фильмы с этой локацией возьмут их; прежняя версия — set.json.bak." % [str(loc.get("title", loc["id"])), n, ", ".join(_edits().keys()), (" и размер места ×%.2f" % ws.loc_scale[loc["id"]]) if sized else ""])
+	ws._say("Готово: в «%s» записаны места %d предм. (%s)%s. Мастерская и фильмы с этой локацией берут их отсюда; исходная версия (до первого сохранения) — set.json.bak." % [str(loc.get("title", loc["id"])), n, ", ".join(_edits().keys()), (" и размер места ×%.2f" % ws.loc_scale[loc["id"]]) if sized else ""])
 	_edits().clear()
 	_show_info()
 	_draw_strip()
