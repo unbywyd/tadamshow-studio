@@ -125,6 +125,7 @@ var _sel := -1                      # the pose card being edited
 var _stamp := ""
 var _poll := 0.0
 var _quit_after_shots := false
+var _cam_sig := Vector3.ZERO              # «Локация»: where the camera was when the state was written
 var _shots: Array = []                # [file, the frame to take it at]: shots asked for, waiting for the stage to play
 var _reloading := false               # this stage is being made again (_reload): commands wait for the new one
 var _dirty_state := true
@@ -660,6 +661,11 @@ func _process(delta: float) -> void:
 		_cam_line = {"camera": "wide"}             # (the heroes in view)
 	if tab == 2 and _locedit != null:
 		_locedit.step(delta)
+		if camera != null and camera.on:
+			var sig := Vector3(camera.center.x, camera.center.y, camera.zoom)
+			if sig.distance_to(_cam_sig) > 0.5:
+				_cam_sig = sig
+				_dirty_state = true
 	if not _shots.is_empty() and Engine.get_process_frames() >= int(_shots[0][1]):
 		get_viewport().get_texture().get_image().save_png(str(_shots[0][0]))
 		_shots.pop_front()
@@ -3479,6 +3485,20 @@ func state() -> Dictionary:
 	st["log"] = _log_lines.slice(maxi(0, _log_lines.size() - 80)).map(func(e: Dictionary) -> Dictionary:
 		return {"t": e.get("t", ""), "kind": LOG_KINDS.get(e.get("kind", ""), e.get("kind", "")), "text": e.get("text", "")})
 	st["catalog_n"] = _catalog_n
+	# «Локация» (docs/master-mode-tz.md М4): where the camera's window is on the strip of the whole place, and every
+	# piece where it stands now (moved and not saved too), all in shares of the place
+	if tab == 2 and _locedit != null and camera != null and camera.on and world.x > 0.0:
+		var half: Vector2 = camera.screen / camera.zoom * 0.5
+		st["location_window"] = {"x": (camera.center.x - half.x) / world.x, "w": half.x * 2.0 / world.x,
+			"y": (camera.center.y - half.y) / world.y, "h": half.y * 2.0 / world.y}
+		var pcs: Array = []
+		for pid: String in _piece_nodes:
+			if pid == "":
+				continue
+			var r: Rect2 = _piece_nodes[pid]["rect"]
+			pcs.append({"id": pid, "rect": [snappedf(r.position.x / world.x, 0.00001), snappedf(r.position.y / world.y, 0.00001), snappedf(r.size.x / world.x, 0.00001), snappedf(r.size.y / world.y, 0.00001)]})
+		st["location_pieces"] = pcs
+		st["location_rounding"] = _locedit._round > 0.0
 	return st
 
 
@@ -3707,6 +3727,15 @@ func run(line: String) -> void:
 			if bits.size() > 2:
 				loc_view["zoom"] = float(bits[2])
 			_locedit._aim(0.0)
+		"lsize":                       # lsize:<0.4..1.6>: «Размер места» (the stage is made again)
+			_locedit._place_size(float(bits[1]))
+		"ldepth":                      # ldepth:<by>: the chosen piece further (-) or nearer (+), as Q / E
+			_locedit._depth(float(bits[1]))
+		"lturn":                       # lturn:<share>: the camera round the place by so much (◀ ▶ 45° = ∓0.125), smoothly
+			_locedit._turn(float(bits[1]))
+		"lzoom":                       # lzoom:<1..2.6>: the camera's zoom (times the widest), where it looks
+			loc_view["zoom"] = clampf(float(bits[1]), 1.0, 2.6)
+			_locedit._aim(0.3)
 		"lround":                      # lround: «Полный круг»
 			_locedit._round = 12.0
 		"lsave":                       # lsave: «Сохранить локацию»
