@@ -122,9 +122,11 @@ static var _speed := 1.0
 var speed := 1.0                    # the clock: 0.25 / 0.5 / 1
 static var paused := false
 static var _stopped := false         # «Стоп» pressed: a stage made again does not start the chosen action
+static var _walk_way := 1.0         # the way the last walk tried here went (the next one goes back)
 static var _play_steps := 0         # physics steps since the chosen action started (to come back to its moment)
 var _resume_at := -1                # a stage made again on a pause: run the action fast up to that step, then hold
 var _steps_wanted := 0
+var _walk_home: Dictionary = {}     # hero id -> the place its walks tried here go to and fro about (x in its frame)
 # «ПРАВИТЬ КАДР» (the owner, 05.12, stage 2): on a pause the action is held where it is (its runs frozen), the arms and
 # the head go into a pose the dots change, «Зафиксировать» writes what was changed into the step (phase) the pause is
 # in, and the action plays again up to that moment. {id, step, heroes: {hero: {run, phase, side, cap}}}
@@ -655,15 +657,7 @@ func _hero_def(id: String) -> Dictionary:
 
 func _physics_process(delta: float) -> void:
 	if _resume_at >= 0:                   # (fast, as it played: its lines issued as they come due)
-		var n := 0
-		while _resume_at >= 0 and n < 240:
-			_issue_due()
-			_one_step(delta)
-			n += 1
-			if _play_steps >= _resume_at or (not _seek.is_empty() and _seek_reached()):
-				_resume_at = -1
-				_seek = {}
-				_dirty_state = true
+		_catch_up(delta, 240)
 		return
 	if paused and _frame.is_empty():
 		while _steps_wanted > 0:
@@ -680,6 +674,19 @@ func _physics_process(delta: float) -> void:
 		_one_step(delta)
 
 
+## The action run fast up to the moment asked for (`_resume_at`, or the step in `_seek`): `most` steps of it now.
+func _catch_up(delta: float, most: int) -> void:
+	var n := 0
+	while _resume_at >= 0 and n < most:
+		_issue_due()
+		_one_step(delta)
+		n += 1
+		if _play_steps >= _resume_at or (not _seek.is_empty() and _seek_reached()):
+			_resume_at = -1
+			_seek = {}
+			_dirty_state = true
+
+
 func _one_step(delta: float) -> void:
 	_play_steps += 1
 	if still:
@@ -688,7 +695,7 @@ func _one_step(delta: float) -> void:
 	if not _pending.is_empty():
 		var calm := true
 		for a: Actor in actors.values():
-			calm = calm and not a.motion.busy()
+			calm = calm and not a.motion.busy() and a.motion._gait.is_empty()
 		if calm:
 			var line: Dictionary = _pending
 			_pending = {}
@@ -758,6 +765,8 @@ func _process(delta: float) -> void:
 		if got is Array and not (got as Array).is_empty():
 			run_all(got)
 			_dirty_state = true
+			if _resume_at >= 0 and not _reloading:   # (no frame drawn half way: see _catch_up)
+				_catch_up(1.0 / float(Engine.physics_ticks_per_second), 1500)
 	_poll += delta
 	if _poll >= 0.4:
 		_poll = 0.0
@@ -1892,6 +1901,11 @@ func _play(id: String) -> void:
 			lines.append({"who": giver, "give": other if giver == me else me})
 		else:
 			lines.append({"who": me, "do": id, "with": other, "energy": _energy, "speed": _speed, "duration": 2.5})
+	if not paired and act.get("group", "") == "move" and _walks(act):
+		_walk_way = -_walk_way                   # (there, and the next time back)
+		var wm := _main()
+		if wm != null and absf(_walk_target(wm, _walk_way) - wm.puppet.body_position().x) < 0.1 * SIZE.x:
+			_walk_way = -_walk_way               # (it stands at that end already: to the other one)
 	for aid: String in actors:
 		if paired:
 			break
@@ -1900,7 +1914,7 @@ func _play(id: String) -> void:
 			line["side"] = _side
 		if act.get("group", "") == "move" and _walks(act):
 			var a: Actor = actors[aid]
-			line["go"] = clampf(a.puppet.body_position().x / SIZE.x + (0.25 if a.puppet.body_position().x < SIZE.x * 0.5 else -0.25), 0.1, 0.9)
+			line["go"] = (space.vx + (_walk_target(a, _walk_way) - space.vx) * space.scale_at(a.z)) / world.x
 			line["style"] = id
 		else:
 			line["do"] = _with_elbow(id)
@@ -1943,6 +1957,21 @@ func _play(id: String) -> void:
 	_log("action", "«%s» на %s" % [_title_of(act, id), "всех героях" if actors.size() > 1 else str(_hero_def(hero_id).get("title", hero_id))], how)
 	_show_faults(id)
 	_update_how()
+
+
+## Where a walk tried in the workshop takes a hero (x in its frame; `way` -1 | 1): to and fro about the place it
+## stood in when it first walked (moved away since: about where it stands now), 0.3 of the screen each way, the
+## walls of the place kept clear of.
+func _walk_target(a: Actor, way: float) -> float:
+	var x: float = a.puppet.body_position().x
+	if not _walk_home.has(a.id) or absf(x - float(_walk_home[a.id])) > 0.36 * SIZE.x:
+		_walk_home[a.id] = x
+	var far: float = 0.3 * SIZE.x
+	var lo: float = a.phys.walls.x + 0.08 * SIZE.x
+	var hi: float = a.phys.walls.y - 0.08 * SIZE.x
+	far = minf(far, maxf((hi - lo) * 0.5, 0.0))
+	_walk_home[a.id] = clampf(float(_walk_home[a.id]), lo + far, maxf(hi - far, lo + far))
+	return float(_walk_home[a.id]) + way * far
 
 
 ## The card's buttons change the action that plays: a pick plays it again at once, the new way.
@@ -2215,6 +2244,7 @@ func _let_go() -> void:
 		_command({"who": a.id, "play": "off"})
 		a.playing.clear()
 		a.going = {}
+		a.motion.stop_walk()
 		a.motion.play_clean({"id": "_rested", "phases": [{"time": 0.02}]})
 
 
@@ -2256,7 +2286,7 @@ func _issue_due() -> void:
 	if not _due_lines.is_empty() and _pending.is_empty():
 		var calm := true
 		for a: Actor in actors.values():
-			calm = calm and not a.motion.busy()
+			calm = calm and not a.motion.busy() and a.motion._gait.is_empty()
 		if calm:
 			for line: Dictionary in _due_lines:
 				_command(line)
@@ -2844,9 +2874,16 @@ func _frame_replay(hold: bool) -> void:
 	_dirty_state = true
 
 
+## A walk (a gait across the stage), not a pose played on the spot.
+func _is_walk(id: String) -> bool:
+	return actions().has(id) and str(actions()[id].get("group", "")) == "move" and _walks(actions()[id])
+
+
 ## «К шагу N»: the action from its start up to the end of its step n (a repeating step: once it has got there).
 func _seek_to(n: int) -> void:
 	if chosen == "" or not actions().has(chosen):
+		return
+	if _is_walk(chosen):
 		return
 	var id := chosen
 	_frame = {}
@@ -2988,7 +3025,7 @@ func _step_inherit(n: int) -> void:
 	for k: String in prev:
 		if k in ["time", "loop", "name", "ease", "say", "sound"]:
 			continue
-		out[k] = _pose_with_swing(prev[k], out.get(k, null))
+		out[k] = _pose_with_swing(_still(prev[k]), out.get(k, null))
 	phases[n] = out
 	def[pk] = phases
 	if not _draft_orig.has(did):
@@ -3004,6 +3041,26 @@ func _step_inherit(n: int) -> void:
 	_publish_catalog()
 	_seek_to(n)
 	_say("Шаг %d: поза как у шага %d. Правьте её дальше." % [n + 1, n])
+
+
+## A channel's value with nothing swinging in it: every swing ({ base, amp, rate }) is its middle, a swing about a
+## place of a thing ({ to, amp, rate }) is the place.
+static func _still(p: Variant) -> Variant:
+	if not (p is Dictionary):
+		return (p as Array).duplicate(true) if p is Array else p
+	var d: Dictionary = p
+	if d.has("amp"):
+		if d.has("to"):
+			var place := d.duplicate(true)
+			for k: String in ["amp", "rate", "phase", "circle"]:
+				place.erase(k)
+			return place
+		var mid: Variant = d.get("base", 0.0)
+		return (mid as Array).duplicate(true) if mid is Array else mid
+	var out := {}
+	for k2: String in d:
+		out[k2] = _still(d[k2])
+	return out
 
 
 ## A channel's pose `p` (of the step before) with the swing of `own` (this step's) on it, where it has one.
@@ -3082,6 +3139,12 @@ func _frame_state(st: Dictionary) -> void:
 					holds = holds or ph.get(hk, null) is Dictionary
 				steps.append({"name": str(ph.get("name", "")), "loop": bool(ph.get("loop", false)), "time": float(ph.get("time", 0.5)), "holds": holds})
 	st["steps"] = steps
+	st["walks"] = _is_walk(chosen)
+	if m != null:                                # (where the feet stand: a walk is checked by it)
+		var fl: Vector2 = m.motion.foot_home.get("foot_l", Vector2.ZERO)
+		var fr: Vector2 = m.motion.foot_home.get("foot_r", Vector2.ZERO)
+		st["feet"] = {"l": [snappedf(fl.x, 0.1), snappedf(fl.y, 0.1)], "r": [snappedf(fr.x, 0.1), snappedf(fr.y, 0.1)],
+			"body": snappedf(m.puppet.body_position().x, 0.1), "swing": str(m.motion._gait.get("swing", "")), "leg": snappedf(m.leg, 0.1)}
 	var r: Variant = _run_of(m) if tab == 0 else null
 	st["step_now"] = r.i if r != null and r.i < r.phases.size() else (int(st["frame"]["phase"]) if st["frame"] != null else (_held_step() if tab == 0 else -1))
 	var dr := {}

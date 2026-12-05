@@ -2033,6 +2033,7 @@ func _start_walk(dist: float, speed: float, gait: Dictionary = {}) -> void:
 		if other.walking:
 			other.walking = false
 			other.length = other.t
+	_land_swing()
 	var dir: float = signf(dist) * (facing if view == "side" else 1.0)
 	var v: float = maxf(absf(speed), 0.1 * leg)
 	var k: float = float(gait.get("step", WALK_STEP))
@@ -2045,6 +2046,20 @@ func _start_walk(dist: float, speed: float, gait: Dictionary = {}) -> void:
 		"advance": clampf(float(gait.get("advance", 1.0)), 0.0, 1.0), "total": absf(dist)}
 	_gait_look = _gait.duplicate()
 	_next_swing(puppet.body_position())
+
+
+## A walk cut on a half step: the foot in the air stands down where it is, on the ground it left.
+func _land_swing() -> void:
+	var f: String = str(_gait.get("swing", ""))
+	if f != "" and _gait.has("from"):
+		foot_home[f] = Vector2((foot_home[f] as Vector2).x, (_gait["from"] as Vector2).y)
+
+
+## «Стой»: the walk under way goes no further: the step it is in lands, the feet come together (as a walk ends).
+func stop_walk() -> void:
+	if not _gait.is_empty():
+		_gait["left"] = 0.0
+		_gait["stopping"] = true
 
 
 ## How much of the walk under way is done, 0..1 (1 when there is none): the stage moves a hero into the depth with it.
@@ -2062,6 +2077,8 @@ func _next_swing(body: Vector2) -> void:
 	var other: String = "foot_l" if g["swing"] == "foot_r" else "foot_r"
 	if g["swing"] == "":                    # the first step: the foot that is behind, or the near one
 		other = "foot_r"
+		if view != "side" and signf(float(_home_off["foot_l"])) == signf(float(g["dir"])):
+			other = "foot_l"                     # (sideways: the foot on the side it goes to steps out first)
 	var stance: float = body.x + _home_off[other] * (1.0 if view != "side" else 0.0)
 	var to: float
 	if g["stopping"]:
@@ -2071,7 +2088,10 @@ func _next_swing(body: Vector2) -> void:
 			return
 	else:
 		var uneven: float = 1.0 + 0.45 * float(g.get("wobble", 0.0)) * sin(float(g.get("n", 0)) * 2.39)
-		to = stance + g["dir"] * (g["v"] * g["dur"] + g["step"] * 0.25) * uneven * float(g.get("advance", 1.0))
+		var lead: float = g["v"] * g["dur"] + g["step"] * 0.25
+		if view != "side":
+			lead += (0.5 if signf(float(_home_off[other])) == signf(float(g["dir"])) else -0.5) * g["v"] * g["dur"]
+		to = stance + g["dir"] * lead * uneven * float(g.get("advance", 1.0))
 	g["n"] = int(g.get("n", 0)) + 1
 	g["swing"] = other
 	g["from"] = foot_home[other]
