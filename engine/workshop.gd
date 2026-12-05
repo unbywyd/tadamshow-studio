@@ -3836,6 +3836,11 @@ func _draw_dots(canvas: Node2D) -> void:
 		var at: Vector2 = pts[k]
 		var col: Color = C_DOT_BODY if k in ["body", "neck", "head", "shoulder_l", "shoulder_r"] else C_DOT_LIMB
 		var big: float = DOT * (1.25 if k == _drag or k == _hover else 1.0) * (0.75 if k.begins_with("elbow") or k.begins_with("knee") else (0.6 if k.begins_with("turn") else 1.0))
+		if k.begins_with("hand"):                # a ring: the hand under it stays seen (a filled dot hid the palm)
+			canvas.draw_arc(at, big, 0.0, TAU, 40, Color.WHITE, 7.0, true)
+			canvas.draw_arc(at, big, 0.0, TAU, 40, Color(col, 0.95), 3.5, true)
+			canvas.draw_circle(at, 4.0, Color.WHITE, true, -1.0, true)
+			continue
 		canvas.draw_circle(at, big + 3.0, Color.WHITE, true, -1.0, true)
 		canvas.draw_circle(at, big, Color(col, 0.95 if k == _drag or k == _hover else 0.8), true, -1.0, true)
 	var font := ThemeDB.fallback_font
@@ -3855,8 +3860,9 @@ func _draw_dots(canvas: Node2D) -> void:
 			if not extra.is_empty():
 				text += " · " + ", ".join(extra)
 		var size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 20)
-		if at2.x + size.x + 20 > SIZE.x:
-			at2.x = pts[name].x - size.x - 42
+		# above the dot (beside it the label lay on the hand being moved)
+		at2 = pts[name] + Vector2(-size.x * 0.5, -DOT * 1.6 - 14.0)
+		at2.x = clampf(at2.x, 14.0, SIZE.x - size.x - 14.0)
 		canvas.draw_rect(Rect2(at2 + Vector2(-10, -size.y + 2), size + Vector2(20, 10)), C_INK, true)
 		canvas.draw_string(font, at2, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color.WHITE)
 
