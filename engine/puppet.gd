@@ -1274,7 +1274,10 @@ static func _fist_want(base: String, fup: float, out: bool, cur: String, high :=
 	var across: bool = not out and fup > (-0.75 if cur == "fist" else -0.65)
 	match base:
 		"fist":
-			return "fist_palm" if up or outward else "fist"
+			# a fist brought up IN FRONT of the body (to the chin, the chest: the forearm up, the hand toward the
+			# middle) keeps its knuckles to us - it flipped as it was raised higher (the owner, 05.12: «он не должен
+			# переворачиваться»). The fingers' side only out from the body, or with the arm raised over the shoulder.
+			return "fist_palm" if (up and (out or high)) or outward else "fist"
 		"fist_side":     # (the forearm up with the elbow low - «сдаюсь», at the shoulders: the back of the fist to us)
 			return ("fist_palm" if high else "fist") if up else ("fist" if across else "fist_side")
 		"fist_palm":    # (a hanging arm cannot show the fingers' side of its fist - «как вены показывают», the owner,
@@ -1306,7 +1309,9 @@ func _turn_one(name: String) -> void:
 		return
 	var fup: float = -fa.y / fa.length()
 	var away: float = signf(fc.a.xf.origin.x - root.xf.origin.x)       # (this arm's outward side)
-	var out: bool = fa.x * away > 0.0
+	# (out from the body or across it: the border leans to what is shown, a forearm standing straight up does not flip
+	# the fist back and forth as the hero breathes)
+	var out: bool = fa.x * away / fa.length() > (-0.1 if str(_fist_last.get(name + ":" + str(_fist_turns[name]), fp.skin)) == "fist_palm" else 0.12)
 	var ua: Vector2 = fc.b.xf.origin - fc.a.xf.origin                 # (the upper arm: raised over the shoulder or not)
 	var high: bool = ua.length() > 1.0 and -ua.y / ua.length() > 0.5
 	# the border leans toward what the RULE chose last time (fp.skin is reset to the pose's side every step a pose

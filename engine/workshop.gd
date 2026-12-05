@@ -51,7 +51,7 @@ const DOT_NAMES := {"hand_l": "левая кисть", "hand_r": "правая �
 	"turn_l": "левая кисть: тяните — повернуть в запястье", "turn_r": "правая кисть: тяните — повернуть в запястье",
 	"knee_l": "левое колено: тяните — нога в бедре, сгиб тот же", "knee_r": "правое колено: тяните — нога в бедре, сгиб тот же"}
 const PANEL_W := 760.0
-const DOT := 10.0
+const DOT := 6.5               # (the owner, 05.12: 10 was too big, the dots hid the hands; picking keeps REACH)
 const REACH := 40.0
 const TRAIL := 120                  # steps of the trail
 const HAND_PACE := 1.6              # arm lengths a second: the time a pose's way in gets by default
@@ -2433,12 +2433,18 @@ func _capture(a: Actor) -> Dictionary:
 	return p
 
 
+## The dots on a pause of an action (the switch «Точки» on): shown, and a press on one starts «Править кадр».
+func _pause_dots() -> bool:
+	return _dots_on and hand_cam <= 0.0 and tab == 0 and paused and chosen != "" and _frame.is_empty() and _main() != null 		and (_run_of(_main()) != null or _held_step() >= 0)
+
+
 func _frame_start() -> void:
 	if not _frame.is_empty():
 		return
 	if tab != 0 or chosen == "" or not paused:
 		_say("Править кадр можно на паузе действия.")
 		return
+	_dots_on = true            # (the frame is edited with the dots: the switch says so, it never lies - the owner, 05.12)
 	var heroes := {}
 	var held := _held_step()
 	for a: Actor in actors.values():
@@ -3821,7 +3827,7 @@ func _draw_dots(canvas: Node2D) -> void:
 			var tr: Array = _trail[h]
 			for i in range(1, tr.size()):
 				canvas.draw_line(tr[i - 1], tr[i], Color(C_MAIN, float(i) / tr.size() * 0.8), 3.0, true)
-	if tab != 1 or not (_dots_on or not _frame.is_empty()) or hand_cam > 0.0:      # (the camera close on a hand: the dots would hide it)
+	if not (tab == 1 or _pause_dots()) or not _dots_on or hand_cam > 0.0:      # (the camera close on a hand: the dots would hide it)
 		return
 	if row == "pair":                          # (the other hero's dots, fainter: take one and it is the one edited)
 		var o: Actor = _pair_actor(1 - pair_edit)
@@ -3829,7 +3835,7 @@ func _draw_dots(canvas: Node2D) -> void:
 			var po := _dot_points(o)
 			for k: String in po:
 				var r0: float = DOT * 0.8 * (0.75 if k.begins_with("elbow") or k.begins_with("knee") else (0.6 if k.begins_with("turn") else 1.0))
-				canvas.draw_circle(po[k], r0 + 2.0, Color(1, 1, 1, 0.55), true, -1.0, true)
+				canvas.draw_circle(po[k], r0 + 1.5, Color(1, 1, 1, 0.55), true, -1.0, true)
 				canvas.draw_circle(po[k], r0, Color(C_DOT_LIMB, 0.45), true, -1.0, true)
 	var pts := _dot_points(a)
 	for k: String in pts:
@@ -3837,11 +3843,11 @@ func _draw_dots(canvas: Node2D) -> void:
 		var col: Color = C_DOT_BODY if k in ["body", "neck", "head", "shoulder_l", "shoulder_r"] else C_DOT_LIMB
 		var big: float = DOT * (1.25 if k == _drag or k == _hover else 1.0) * (0.75 if k.begins_with("elbow") or k.begins_with("knee") else (0.6 if k.begins_with("turn") else 1.0))
 		if k.begins_with("hand"):                # a ring: the hand under it stays seen (a filled dot hid the palm)
-			canvas.draw_arc(at, big, 0.0, TAU, 40, Color.WHITE, 7.0, true)
-			canvas.draw_arc(at, big, 0.0, TAU, 40, Color(col, 0.95), 3.5, true)
-			canvas.draw_circle(at, 4.0, Color.WHITE, true, -1.0, true)
+			canvas.draw_arc(at, big, 0.0, TAU, 40, Color.WHITE, 4.5, true)
+			canvas.draw_arc(at, big, 0.0, TAU, 40, Color(col, 0.95), 2.2, true)
+			canvas.draw_circle(at, 2.5, Color.WHITE, true, -1.0, true)
 			continue
-		canvas.draw_circle(at, big + 3.0, Color.WHITE, true, -1.0, true)
+		canvas.draw_circle(at, big + 2.0, Color.WHITE, true, -1.0, true)
 		canvas.draw_circle(at, big, Color(col, 0.95 if k == _drag or k == _hover else 0.8), true, -1.0, true)
 	var font := ThemeDB.fallback_font
 	var name := _drag if _drag != "" else _hover
@@ -3900,7 +3906,7 @@ func _input(event: InputEvent) -> void:
 		if (ml.x < SIZE.x or _locedit._drag != "") and _locedit.mouse(event, ml):
 			get_viewport().set_input_as_handled()
 		return
-	if tab != 1:
+	if tab != 1 and not _pause_dots():
 		return
 	var a := _edited()
 	if a == null:
@@ -3911,7 +3917,20 @@ func _input(event: InputEvent) -> void:
 		return
 	if camera != null and camera.on:
 		m = camera.transform().affine_inverse() * m      # (a wide location: the dots are in the world, the camera moved)
-	if row == "pair" and _drag == "" and (_dots_on or not _frame.is_empty()) and hand_cam <= 0.0 and event is InputEventMouseButton 			and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT 			and _pick(a, m) == "":
+	if tab != 1:
+		# a pause of an action: its dots are on the heroes; pressing one holds the frame to edit, and the press goes on
+		# as the dot's drag (the owner, 05.12: the dots' switch on and no dots on a pause read as a bug)
+		if not (event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT):
+			_hover = ""
+			return
+		var o0: Actor = _pair_actor(1 - pair_edit) if row == "pair" else null
+		if _pick(a, m) == "" and (o0 == null or _pick(o0, m) == ""):
+			return
+		_frame_start()
+		if tab != 1:
+			return
+		a = _edited()
+	if row == "pair" and _drag == "" and _dots_on and hand_cam <= 0.0 and event is InputEventMouseButton 			and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT 			and _pick(a, m) == "":
 		var ko := 1 - pair_edit
 		var other: Actor = _pair_actor(ko)
 		if other != null and _pick(other, m) != "":
@@ -3922,7 +3941,7 @@ func _input(event: InputEvent) -> void:
 
 
 func _dots_mouse(event: InputEvent, a: Actor, m: Vector2) -> bool:
-	if not (_dots_on or not _frame.is_empty()) or hand_cam > 0.0:
+	if not _dots_on or hand_cam > 0.0:
 		_hover = ""
 		return false
 	if event is InputEventMouseMotion:
