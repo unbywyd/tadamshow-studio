@@ -77,8 +77,8 @@ static var row := "one"             # "one" | "all" | "proof" | "pair"
 static var hero_id := ""            # (in a pair: the one on the left, who leads)
 static var partner_id := ""         # a pair: the one on the right
 static var some: Array = []         # row "all": the heroes ticked on the page (none: every hero of the world)
-static var held: Dictionary = {}    # THINGS given on the page (the owner, 05.12): slot ("right" / "left" / "both" /
-                                    # "wear") -> a thing ("lib:mug": engine/items; "world:props/x.png": the world's prop)
+static var held: Dictionary = {}    # THINGS given on the page (the owner, 05.12): hero -> slot ("right" / "left" /
+                                    # "both" / "wear") -> a thing ("lib:mug": engine/items; "world:props/x.png": a prop)
 static var pair_x: Array = [0.37, 0.63]   # a pair: where each stands, a share of the stage's width (dragged by
                                     # the handle under its feet, or the «Расстояние» slider)
 static var _cfg_read := false         # the window's config was read (a stage made again keeps it)
@@ -91,10 +91,11 @@ static var pair_pose: Array = [{}, {}]   # a pair: the pose of each (pose_now is
 static var tab := 0                 # 0 actions, 1 poses, 2 the location
 static var location := ""           # the LOCATION the heroes stand in (a set of the world: cfg.locations), "" = the bare floor
 ## the master's «Кисть»: the hand being made, by arm ({arm: pose}), and the camera on it (0 = as it was)
-static var hand_custom: Dictionary = {}     # (static: kept when the stage is made again)
+static var hand_custom: Dictionary = {}     # hero -> arm -> a 3D hand's pose (static: kept when the stage is made again)
 static var hand_arm := "arm_r"
+static var hand_hero := ""                   # whose hand the camera is on ("" the main hero)
 static var hand_cam := 0.0
-static var hand_layer: Dictionary = {}       # arm -> "over" / "under" (none: as the action says)
+static var hand_layer: Dictionary = {}       # hero -> arm -> "over" / "under" (none: as the action says)
 var _hand_done := false
 static var loc_view := {"x": 0.5, "y": 0.55, "zoom": 1.0}   # «Локация» mode: where the camera looks (shares, times the widest)
 static var loc_sel := ""            # «Локация» mode: the chosen piece
@@ -707,8 +708,9 @@ func _process(delta: float) -> void:
 	if not _hand_done and not (hand_custom.is_empty() and hand_layer.is_empty()) and not actors.is_empty():
 		_hand_done = true
 		_hand_apply()
-	if hand_cam > 0.0 and tab != 2 and _main() != null:
-		var hp: Object = _main().puppet.parts.get("hand_r" if hand_arm == "arm_r" else "hand_l")
+	var cam_on: Actor = actors.get(hand_hero, _main()) if hand_hero != "" else _main()
+	if hand_cam > 0.0 and tab != 2 and cam_on != null:
+		var hp: Object = cam_on.puppet.parts.get("hand_r" if hand_arm == "arm_r" else "hand_l")
 		if hp != null:
 			var at: Vector2 = hp.node.global_position
 			_cam_line = {"camera": "wide", "x": at.x / world.x, "y": at.y / world.y, "zoom": hand_cam}
@@ -2095,7 +2097,15 @@ func _world_props() -> Dictionary:
 
 var _held_pids: Array = []
 func _held_pid(slot: String, who: String) -> String:
-	return "given_%s_%s" % [slot, who] if slot != "" and held.has(slot) else ""
+	return "given_%s_%s" % [slot, who] if slot != "" and held.get(who, {}).has(slot) else ""
+
+
+## "<arg>@<hero>": the arg and [that hero]; no "@": the arg and every hero on the stage.
+func _at_hero(s: String) -> Array:
+	var at := s.rfind("@")
+	if at >= 0:
+		return [s.left(at), [s.substr(at + 1)]]
+	return [s, actors.keys()]
 
 
 ## The given things into every hero's hands (again: whatever an action did with them, they come back).
@@ -2107,10 +2117,11 @@ func _put_held() -> void:
 	if items == null:
 		return
 	for a: Actor in actors.values():
+		var mine: Dictionary = held.get(a.id, {})
 		for slot: String in ["wear", "both", "right", "left"]:
-			if not held.has(slot):
+			if not mine.has(slot):
 				continue
-			var key: String = str(held[slot])
+			var key: String = str(mine[slot])
 			var card := ""
 			var extra := {"ground_z": a.z}
 			if key.begins_with("lib:"):
@@ -2142,17 +2153,18 @@ func _any_playing() -> bool:
 
 ## A hero's given things off for a while (an instrument wants both hands); _put_held() brings them back.
 func _drop_held(who: String) -> void:
-	for slot: String in held:
+	for slot: String in held.get(who, {}):
 		var pid := _held_pid(slot, who)
 		if items.items.has(pid):
 			items.remove(pid)
 			_held_pids.erase(pid)
 
 
-## What the main hero has now, given or the action's: [{title, slot, given}].
-func _held_now() -> Array:
+## What a hero (none: the main one) has now, given or the action's: [{title, slot, given}].
+func _held_now(a: Actor = null) -> Array:
 	var out: Array = []
-	var a := _main()
+	if a == null:
+		a = _main()
 	if a == null or items == null:
 		return out
 	for pid: String in items.items:
@@ -2872,12 +2884,13 @@ func _layer_other() -> String:
 
 
 ## What a row of «Кто перед кем» says now.
-func _layer_now(key: String) -> String:
+func _layer_now(key: String, p: Variant = null) -> String:
+	var pn: Dictionary = pose_now if p == null else p
 	if key == "whole":
 		return "front" if pair_front == pair_edit else "back"
 	if key == "legs":
-		return str((pose_now["legs"] as Dictionary).get("front", "")) if pose_now.get("legs", null) is Dictionary else ""
-	var arm: Dictionary = pose_now[key] if pose_now.get(key, null) is Dictionary else {}
+		return str((pn["legs"] as Dictionary).get("front", "")) if pn.get("legs", null) is Dictionary else ""
+	var arm: Dictionary = pn[key] if pn.get(key, null) is Dictionary else {}
 	var bh := str(arm.get("behind", ""))
 	if bh in ["body", "partner"]:
 		return bh
@@ -3255,7 +3268,7 @@ func _draw_dots(canvas: Node2D) -> void:
 			var tr: Array = _trail[h]
 			for i in range(1, tr.size()):
 				canvas.draw_line(tr[i - 1], tr[i], Color(C_MAIN, float(i) / tr.size() * 0.8), 3.0, true)
-	if tab != 1 or not _dots_on:
+	if tab != 1 or not _dots_on or hand_cam > 0.0:      # (the camera close on a hand: the dots would hide it)
 		return
 	var pts := _dot_points(a)
 	for k: String in pts:
@@ -3336,7 +3349,7 @@ func _input(event: InputEvent) -> void:
 
 
 func _dots_mouse(event: InputEvent, a: Actor, m: Vector2) -> bool:
-	if not _dots_on:
+	if not _dots_on or hand_cam > 0.0:
 		_hover = ""
 		return false
 	if event is InputEventMouseMotion:
@@ -3657,19 +3670,20 @@ func _write_state() -> void:
 ## «Кисть»: the hands being made onto every hero in view (again after a reload: new puppets).
 func _hand_apply() -> void:
 	for a: Actor in actors.values():
-		a.motion.hand_layer = hand_layer.duplicate()
+		var lay: Dictionary = hand_layer.get(a.id, {})
+		a.motion.hand_layer = lay.duplicate()
 		# (and drawn so at once: a paused stage does not step, motion.gd sets the layers only when it does)
-		for arm: String in hand_layer:
+		for arm: String in lay:
 			var chain: Variant = a.puppet.chains.get("hand_" + arm.right(1), null)
 			if chain != null:
-				var z: int = maxi(chain.b.z, chain.b.sprite.z_index) + 3 if hand_layer[arm] == "over" else chain.b.sprite.z_index - 1
+				var z: int = maxi(chain.b.z, chain.b.sprite.z_index) + 3 if lay[arm] == "over" else chain.b.sprite.z_index - 1
 				chain.end.sprite.z_index = z
 				if chain.end.over != null:
 					chain.end.over.z_index = z
 		for arm: String in ["arm_r", "arm_l"]:
 			var hp: Object = a.puppet.parts.get("hand_r" if arm == "arm_r" else "hand_l")
 			if hp != null and hp.h3d != null:
-				hp.h3d.set_custom(hand_custom.get(arm, {}))
+				hp.h3d.set_custom(hand_custom.get(a.id, {}).get(arm, {}))
 
 
 func state() -> Dictionary:
@@ -3683,6 +3697,13 @@ func state() -> Dictionary:
 	st["location_view"] = loc_view
 	st["location_scale"] = loc_scale.get(location, null)
 	st["layers"] = {"whole": _layer_now("whole") if row == "pair" else "", "arm_r": _layer_now("arm_r"), "arm_l": _layer_now("arm_l"), "legs": _layer_now("legs")}
+	st["pair_front"] = pair_front
+	if row == "pair":                  # (each hero's own, for its card: the one not edited keeps its pose aside)
+		var lb: Array = []
+		for k in 2:
+			var pk: Dictionary = pose_now if k == pair_edit else _pose_for(k)
+			lb.append({"arm_r": _layer_now("arm_r", pk), "arm_l": _layer_now("arm_l", pk), "legs": _layer_now("legs", pk)})
+		st["layers_by"] = lb
 	st["heroes"] = (cfg.get("heroes", []) as Array).map(func(h: Dictionary) -> String: return str(h.get("id", "")))
 	st["locations"] = (cfg.get("locations", []) as Array).map(func(l: Dictionary) -> String: return str(l.get("id", "")))
 	var titles := {}
@@ -3694,7 +3715,7 @@ func state() -> Dictionary:
 	st["proof"] = (cfg.get("proof", []) as Array).map(func(h: Dictionary) -> String: return str(h.get("id", "")))
 	st["proof_pick"] = proof_pick
 	st["core"] = bool(cfg.get("core", false))
-	st["hand"] = {"arm": hand_arm, "cam": hand_cam, "custom": hand_custom, "layer": hand_layer, "looks": HAND3D_GD.LOOKS}
+	st["hand"] = {"arm": hand_arm, "hero": hand_hero, "cam": hand_cam, "custom": hand_custom, "layer": hand_layer, "looks": HAND3D_GD.LOOKS}
 	var ltitles := {}
 	for l: Dictionary in cfg.get("locations", []):
 		ltitles[str(l.get("id", ""))] = str(l.get("title", l.get("id", "")))
@@ -3722,6 +3743,11 @@ func state() -> Dictionary:
 	st["items_lib"] = _items_lib
 	st["held"] = held
 	st["held_now"] = _held_now()
+	var by := {}
+	for h: String in actors:
+		by[h] = _held_now(actors[h])
+	st["held_by"] = by
+	st["on_stage"] = actors.keys()
 	st["chosen_two"] = not act.is_empty() and (act.get("group", "") == "two" or act.has("pair") or act.get("partner_only", false))
 	st["energy"] = _energy
 	st["tempo"] = _speed
@@ -4109,21 +4135,26 @@ func run(line: String) -> void:
 			_stopped = true
 			_put_held()
 			_dirty_state = true
-		"item":                        # item:<right|left|both|wear>:<thing> gives it (item:<slot>: takes it away;
-			var slot2: String = bits[1] if bits.size() > 1 else ""     # item:all: takes everything away)
-			var key := ":".join(bits.slice(2))
-			if slot2 == "all":
-				held.clear()
-			elif slot2 in ["right", "left", "both", "wear"]:
-				if key == "":
-					held.erase(slot2)
-				else:
-					if slot2 == "both":                # (two hands on one thing: none in either hand)
-						held.erase("right")
-						held.erase("left")
-					elif slot2 in ["right", "left"]:
-						held.erase("both")
-					held[slot2] = key
+		"item":                        # item:<right|left|both|wear>:<thing>[@hero] gives it (none: to every hero on
+			var slot2: String = bits[1] if bits.size() > 1 else ""     # the stage); item:<slot>:[@hero] takes it away;
+			var iw := _at_hero(":".join(bits.slice(2)))                # item:all[:@hero] takes everything away
+			var key: String = iw[0]
+			for h: String in iw[1]:
+				if not held.has(h):
+					held[h] = {}
+				var hh: Dictionary = held[h]
+				if slot2 == "all":
+					hh.clear()
+				elif slot2 in ["right", "left", "both", "wear"]:
+					if key == "":
+						hh.erase(slot2)
+					else:
+						if slot2 == "both":            # (two hands on one thing: none in either hand)
+							hh.erase("right")
+							hh.erase("left")
+						elif slot2 in ["right", "left"]:
+							hh.erase("both")
+						hh[slot2] = key
 			_put_held()
 			if chosen != "" and actions().has(chosen) and not paused and _any_playing():
 				_play(chosen)                  # (what plays now plays again with it; a stopped stage stays still)
@@ -4166,33 +4197,49 @@ func run(line: String) -> void:
 			print("SIZES visible=%s panel=%s min=%s" % [get_viewport().get_visible_rect().size, _panel_bg.size, _panel_bg.get_combined_minimum_size()])
 		"shot":                        # shot:<file>: the window as it is drawn once what came before has played (20 frames)
 			_shots.append([":".join(bits.slice(1)), Engine.get_process_frames() + 20])
-		"hand":                        # hand:<arm_r|arm_l>:<k=v;k=v…> / hand:<arm>:off: «Кисть» - the 3D hand posed so
-			# on every hero in view (roll, pitch, turn: deg; index…thumb: three bends a/b/c; together: -1..1)
+		"hand":                        # hand:<arm_r|arm_l>:<k=v;k=v…>[@hero] / hand:<arm>:off[@hero]: the 3D hand posed
+			# so on that hero (none: every hero in view) (roll, pitch, turn: deg; index…thumb: three bends; together)
+			var hw := _at_hero(":".join(bits.slice(2)))
 			hand_arm = bits[1]
-			if bits.size() < 3 or bits[2] == "off":
-				hand_custom.erase(bits[1])
+			if hw[0] == "" or hw[0] == "off":
+				for h: String in hw[1]:
+					if hand_custom.has(h):
+						hand_custom[h].erase(bits[1])
 			else:
 				var pose := {"free": true}
-				for kv: String in bits[2].split(";"):
+				for kv: String in str(hw[0]).split(";"):
 					var two := kv.split("=")
 					if two.size() != 2:
 						continue
 					if two[0] in ["index", "middle", "ring", "pinky", "thumb"]:
 						pose[two[0]] = Array(two[1].split("/")).map(func(x: String) -> float: return float(x))
+					elif two[0] == "name":                 # (the look it came from, or "own": said on the page)
+						pose["name"] = two[1]
 					else:
 						pose[two[0]] = float(two[1])
-				hand_custom[bits[1]] = pose
+				for h: String in hw[1]:
+					if not hand_custom.has(h):
+						hand_custom[h] = {}
+					hand_custom[h][bits[1]] = pose.duplicate(true)
 			_hand_apply()
-		"hlayer":                      # hlayer:<arm>:<over|under|auto>: «Кисть» - the hand over its sleeve or in it
-			if bits.size() > 2 and bits[2] in ["over", "under"]:
-				hand_layer[bits[1]] = bits[2]
-			else:
-				hand_layer.erase(bits[1])
+			_dirty_state = true
+		"hlayer":                      # hlayer:<arm>:<over|under|auto>[@hero]: the hand over its sleeve or in it
+			var lw := _at_hero(":".join(bits.slice(2)))
+			for h: String in lw[1]:
+				if not hand_layer.has(h):
+					hand_layer[h] = {}
+				if lw[0] in ["over", "under"]:
+					hand_layer[h][bits[1]] = lw[0]
+				else:
+					hand_layer[h].erase(bits[1])
 			_hand_apply()
-		"hcam":                        # hcam:<zoom> (0 = off): the camera on the hand being made
+			_dirty_state = true
+		"hcam":                        # hcam:<zoom>[:<arm>[@hero]] (0 = off): the camera on that hand
 			hand_cam = float(bits[1]) if bits.size() > 1 else 0.0
 			if bits.size() > 2:
-				hand_arm = bits[2]
+				var cw := _at_hero(bits[2])
+				hand_arm = cw[0]
+				hand_hero = str(cw[1][0]) if ":".join(bits.slice(2)).contains("@") and not (cw[1] as Array).is_empty() else ""
 			# the camera switched on / off as it is (no new stage: a paused action stays where it is)
 			var want_on: bool = (tab == 2 and location != "") or _wide or hand_cam > 0.0
 			if camera != null and camera.on != want_on:
