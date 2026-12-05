@@ -2584,29 +2584,17 @@ func _frame_fix() -> void:
 			var spec: Dictionary = (was as Dictionary).duplicate(true) if was is Dictionary else {}
 			var n0 := changed
 			var arm_set := false                     # (the arm put somewhere else: the steps holding the same pose follow)
-			var arm_shift := false                   # (...and it is still held at its place of a thing, moved by a bit)
 			var dr := float(c1.get("raise", c0["raise"])) - float(c0["raise"])
 			var de := float(c1.get("elbow", c0["elbow"])) - float(c0["elbow"])
 			if absf(dr) >= 2.0 or absf(de) >= 2.0:
-				var held: bool = spec.get("at", null) is Dictionary and (spec["at"] as Dictionary).has("to")
-				var moved := Vector2.ZERO
-				if held:
-					var w0: Array = a.motion._from_angles(ch, {"raise": float(c0["raise"]), "elbow": float(c0["elbow"])})["at"]
-					var w1: Array = a.motion._from_angles(ch, {"raise": float(c1.get("raise", c0["raise"])), "elbow": float(c1.get("elbow", c0["elbow"]))})["at"]
-					moved = Vector2(float(w1[0]) - float(w0[0]), float(w1[1]) - float(w0[1]))
-				if held and moved.length() >= 0.02:
-					var at2: Dictionary = (spec["at"] as Dictionary).duplicate(true)
-					at2["dx"] = snappedf(float(at2.get("dx", 0.0)) + moved.x, 0.005)
-					at2["dy"] = snappedf(float(at2.get("dy", 0.0)) + moved.y, 0.005)
-					spec["at"] = at2
-					arm_set = true
-					arm_shift = true
-				elif spec.has("at") or not (spec.has("raise") or spec.has("elbow")):
-					if spec.get("at", null) is Dictionary and (spec["at"] as Dictionary).has("to"):
-						notes.append("рука шла к месту «%s»: теперь она в углах" % str(spec["at"]["to"]))
+				if spec.has("at") or not (spec.has("raise") or spec.has("elbow")):
+					var at_was: Variant = spec.get("at", null)
+					if at_was is Dictionary and (at_was as Dictionary).has("to"):
+						notes.append("рука шла к месту «%s»: теперь она в углах" % str(at_was["to"]))
 					spec.erase("at")
-					spec["raise"] = snappedf(float(c1.get("raise", c0["raise"])), 1.0)
-					spec["elbow"] = snappedf(float(c1.get("elbow", c0["elbow"])), 1.0)
+					var sw: Array = _swing_in_angles(a, ch, snappedf(float(c1.get("raise", c0["raise"])), 1.0), snappedf(float(c1.get("elbow", c0["elbow"])), 1.0), at_was)
+					spec["raise"] = sw[0]
+					spec["elbow"] = sw[1]
 					arm_set = true
 				else:
 					if spec.get("elbow", null) is String:
@@ -2662,8 +2650,10 @@ func _frame_fix() -> void:
 			if changed > n0:
 				phase[key] = spec
 				if arm_set and was is Dictionary:
-					for pj in phases.size():
-						if pj == pi or not (phases[pj] is Dictionary):
+					var base_r := float(_base_of(spec["raise"]))
+					var base_e := float(_base_of(spec["elbow"]))
+					for pj in range(pi + 1, phases.size()):
+						if not (phases[pj] is Dictionary):
 							continue
 						var oph: Dictionary = phases[pj]
 						var both: bool = not oph.has(key) and key != "arms" and oph.get("arms", null) is Dictionary
@@ -2671,21 +2661,16 @@ func _frame_fix() -> void:
 						if ov is Dictionary and _same_place(ov, was):
 							var o2: Dictionary = (ov as Dictionary).duplicate(true)
 							var oa: Variant = o2.get("at", null)
-							if arm_shift:
-								var oat: Dictionary = (oa as Dictionary).duplicate(true)   # (its own swing there is kept)
-								oat["dx"] = spec["at"]["dx"]
-								oat["dy"] = spec["at"]["dy"]
-								o2["at"] = oat
-							elif oa is Dictionary and (oa as Dictionary).has("base"):
-								# (a swing round a place: it goes on round the new place)
-								var nw: Array = a.motion._from_angles(ch, {"raise": float(_base_of(spec["raise"])), "elbow": float(_base_of(spec["elbow"]))})["at"]
-								var oat2: Dictionary = (oa as Dictionary).duplicate(true)
-								oat2["base"] = [snappedf(float(nw[0]), 0.01), snappedf(float(nw[1]), 0.01)]
-								o2["at"] = oat2
-							else:
+							if oa is Dictionary and bool((oa as Dictionary).get("circle", false)):
+								continue                         # (round and round: not a place)
+							if oa != null:
 								o2.erase("at")
-								o2["raise"] = _pose_with_swing(_base_of(spec["raise"]), ov.get("raise", null))
-								o2["elbow"] = _pose_with_swing(_base_of(spec["elbow"]), ov.get("elbow", null))
+								var sw2: Array = _swing_in_angles(a, ch, base_r, base_e, oa)
+								o2["raise"] = sw2[0]
+								o2["elbow"] = sw2[1]
+							else:
+								o2["raise"] = _pose_with_swing(base_r, ov.get("raise", null))
+								o2["elbow"] = _pose_with_swing(base_e, ov.get("elbow", null))
 							if both:                              # (one spec for both arms: each its own now)
 								var oth: String = "arm_l" if key == "arm_r" else "arm_r"
 								oph[oth] = (ov as Dictionary).duplicate(true)
@@ -2914,6 +2899,40 @@ static func _same_place(a: Dictionary, b: Dictionary) -> bool:
 	return ka != "" and ka == _place_key(b)
 
 
+## An arm put in angles (raise, elbow: degrees) that swung round its place (`at`: { "amp": [x, y], "rate", "phase" },
+## arm lengths): the same to-and-fro of the wrist as a swing of the two angles - [raise, elbow], each a number or
+## { base, amp, rate, phase }. No swing there: the numbers.
+static func _swing_in_angles(a: Actor, ch: String, raise: float, elbow: float, at: Variant) -> Array:
+	if not (at is Dictionary) or not ((at as Dictionary).get("amp", null) is Array) or bool((at as Dictionary).get("circle", false)):
+		return [raise, elbow]
+	var c: Variant = a.puppet.chains["hand_" + ch.right(1)]
+	var a1: float = c.l1 / (c.l1 + c.l2)
+	var a2: float = 1.0 - a1
+	var r0 := deg_to_rad(raise)
+	var e0 := deg_to_rad(elbow)
+	var amp := Vector2(float(at["amp"][0]), float(at["amp"][1]))
+	# (how the wrist moves as each angle grows: motion.gd _from_angles)
+	var jr := Vector2(a1 * cos(r0) + a2 * cos(r0 + e0), -(a1 * sin(r0) + a2 * sin(r0 + e0)))
+	var je := Vector2(a2 * cos(r0 + e0), -a2 * sin(r0 + e0))
+	var det := jr.x * je.y - jr.y * je.x
+	var dr := 0.0
+	var de := 0.0
+	if absf(det) < 0.03:                              # (a straight arm: the forearm alone)
+		de = amp.dot(je) / maxf(je.length_squared(), 0.0001)
+	else:
+		dr = (amp.x * je.y - amp.y * je.x) / det
+		de = (jr.x * amp.y - jr.y * amp.x) / det
+	var out: Array = [raise, elbow]
+	var amps: Array = [clampf(rad_to_deg(dr), -40.0, 40.0), clampf(rad_to_deg(de), -60.0, 60.0)]
+	for i in 2:
+		if absf(float(amps[i])) >= 0.5:
+			var d := {"base": out[i], "amp": snappedf(float(amps[i]), 0.5), "rate": float(at.get("rate", 1.0))}
+			if at.has("phase"):
+				d["phase"] = float(at["phase"])
+			out[i] = d
+	return out
+
+
 ## A value's middle: a swing's base, or the value itself.
 static func _base_of(v: Variant) -> Variant:
 	return (v as Dictionary).get("base", 0.0) if v is Dictionary else v
@@ -3058,7 +3077,10 @@ func _frame_state(st: Dictionary) -> void:
 		var def: Dictionary = actions()[chosen]
 		for ph: Variant in def.get(_def_phases_key(def, m), []):
 			if ph is Dictionary:
-				steps.append({"name": str(ph.get("name", "")), "loop": bool(ph.get("loop", false)), "time": float(ph.get("time", 0.5))})
+				var holds := false                      # (it says a pose of its own, not only «back to rest»)
+				for hk: String in ["arms", "arm_l", "arm_r"]:
+					holds = holds or ph.get(hk, null) is Dictionary
+				steps.append({"name": str(ph.get("name", "")), "loop": bool(ph.get("loop", false)), "time": float(ph.get("time", 0.5)), "holds": holds})
 	st["steps"] = steps
 	var r: Variant = _run_of(m) if tab == 0 else null
 	st["step_now"] = r.i if r != null and r.i < r.phases.size() else (int(st["frame"]["phase"]) if st["frame"] != null else (_held_step() if tab == 0 else -1))
