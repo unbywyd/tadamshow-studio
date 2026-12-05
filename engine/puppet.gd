@@ -193,6 +193,41 @@ var _cut_forearms: Dictionary = {}     # "forearm_l" -> its image with the bare 
 const BARE_DIFF := 0.2                 # a colour this far from the sleeve's (RGB, 0..1) is not the sleeve
 
 
+## The ELBOW: the upper arm's end past the elbow is cut round, a circle a little smaller than the forearm's top
+## (the joint's radius) round the joint. The forearm lies over it, so a bent arm shows one round elbow, the
+## forearm's; the upper arm's own end (wider) stuck out under it as a second knob (the owner, 05.12).
+const ELBOW_KEEP := 0.9                # of the elbow joint's radius: how much of the upper arm's end stays
+
+func _elbow_round(part_name: String, def: Dictionary, image: Image) -> Image:
+	var ps: Dictionary = rig["parts"]
+	var fa_name := "forearm_" + part_name.right(1)
+	if not ps.has(fa_name) or not ps[fa_name].has("joint"):
+		return image
+	var fj: Dictionary = ps[fa_name]["joint"]
+	var elbow: Vector2 = _v2(fj["parent_at"])
+	var shoulder: Vector2 = _v2(def["joint"]["at"])
+	var axis: Vector2 = elbow - shoulder
+	var r: float = float(fj.get("radius", 0.0)) * ELBOW_KEEP
+	if axis.length() < 8.0 or r < 4.0:
+		return image
+	var along: Vector2 = axis.normalized()
+	var pad: float = rig.get("pad", 0.0)
+	var o := Vector2(float(def["box"][0]) - pad, float(def["box"][1]) - pad)     # the image's (0, 0) on the sheet
+	var img: Image = image.duplicate()
+	img.convert(Image.FORMAT_RGBA8)
+	for y in img.get_height():
+		for x in img.get_width():
+			var v: Vector2 = o + Vector2(x + 0.5, y + 0.5) - elbow
+			if v.dot(along) <= 0.0:
+				continue
+			var keep: float = clampf(r - v.length() + 0.5, 0.0, 1.0)
+			if keep < 1.0:
+				var c: Color = img.get_pixel(x, y)
+				c.a *= keep
+				img.set_pixel(x, y, c)
+	return img
+
+
 func _bare_wrist(sd: String, skin_dir: String) -> void:
 	var ps: Dictionary = rig["parts"]
 	var fa_name := "forearm_" + sd
@@ -400,6 +435,8 @@ func _build_part(part_name: String, skin_dir: String) -> Part:
 	elif image != null and simple and hand_style == "none":
 		image = Image.create(image.get_width(), image.get_height(), false, Image.FORMAT_RGBA8)   # (the arm ends at the wrist)
 	# hand_style "one": the painted hand as it is, the same drawing in every pose (no palm, fist, edge)
+	if image != null and part_name.begins_with("upper_arm_"):
+		image = _elbow_round(part_name, def, image)
 	if image != null:
 		var used := image.get_used_rect()
 		p.painted = Rect2(p.sprite.position + Vector2(used.position), used.size)
