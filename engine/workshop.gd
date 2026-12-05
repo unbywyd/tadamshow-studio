@@ -2357,10 +2357,18 @@ func _apply_pose() -> void:
 func _run_of(a: Actor) -> Variant:
 	if a == null:
 		return null
+	# (only the chosen action's: after a pose the stage puts the hero into «rest» - that is not what is edited)
+	var ok_ids := [chosen, "_try"]
+	if actions().has(chosen):
+		var pr: Variant = (actions()[chosen] as Dictionary).get("pair", null)
+		if pr is Dictionary and pr.has("partner"):
+			ok_ids.append(str(pr["partner"]))
+		for k2: String in actions():             # (the answering half chosen: the lead the other one plays)
+			var p2: Variant = (actions()[k2] as Dictionary).get("pair", null)
+			if p2 is Dictionary and str(p2.get("partner", "")) == chosen:
+				ok_ids.append(k2)
 	for r in a.motion.runs:
-		if r.done or r.id in ["_pose", "_rested"]:
-			continue
-		if r.id == "_try" or not str(r.id).begins_with("_"):
+		if not r.done and r.id in ok_ids:
 			return r
 	return null
 
@@ -2399,6 +2407,29 @@ func _capture(a: Actor) -> Dictionary:
 		p[ch] = d
 	var hc: Variant = a.motion.chans["head"]
 	p["head"] = {"tilt": snappedf(float(hc.now.get("tilt", 0.0)), 1.0), "drop": snappedf(float(hc.now.get("drop", 0.0)), 0.01)}
+	# the legs as the pose says them: planted (where the feet are, from their places) or free (in angles)
+	var lc: Variant = a.motion.chans["legs"]
+	var lg := {}
+	if bool(lc.now.get("free", false)):
+		for k: String in ["hip_l", "knee_l", "hip_r", "knee_r"]:
+			if lc.now.get(k, null) is float:
+				lg[k] = snappedf(float(lc.now[k]), 1.0)
+	else:
+		for f: String in ["foot_l", "foot_r"]:
+			var fv: Variant = lc.now.get(f, null)
+			lg[f] = [snappedf((fv as Vector2).x, 0.01), snappedf((fv as Vector2).y, 0.01)] if fv is Vector2 else [0.0, 0.0]
+	for k: String in ["drop", "shift"]:
+		lg[k] = snappedf(float(lc.now[k]), 0.01) if lc.now.get(k, null) is float else 0.0
+	var lf := str(lc.now.get("front", ""))
+	if lf in ["l", "r"]:
+		lg["front"] = lf
+	p["legs"] = lg
+	var bc: Variant = a.motion.chans["body"]
+	var bd := {"lean": 0.0}
+	for k: String in ["lean", "chest"]:
+		if bc.now.get(k, null) is float:
+			bd[k] = snappedf(float(bc.now[k]), 1.0)
+	p["body"] = bd
 	return p
 
 
@@ -2409,8 +2440,13 @@ func _frame_start() -> void:
 		_say("Править кадр можно на паузе действия.")
 		return
 	var heroes := {}
+	var held := _held_step()
 	for a: Actor in actors.values():
 		var r: Variant = _run_of(a)
+		if (r == null or r.i < 0 or r.i >= r.phases.size()) and held >= 0:
+			heroes[a.id] = {"run": chosen, "phase": held, "side": _side if (actions()[chosen] as Dictionary).get("params", {}).has("side") else "right",
+				"loop": false, "mid": false, "cap": _capture(a)}
+			continue
 		if r == null or r.i < 0 or r.i >= r.phases.size():
 			continue
 		var lp := bool(r.phases[r.i].get("loop", false))
@@ -2420,7 +2456,10 @@ func _frame_start() -> void:
 	if heroes.is_empty():
 		_say("Действие уже кончилось: поставьте паузу, пока оно идёт.")
 		return
-	_frame = {"id": chosen, "step": _play_steps, "heroes": heroes}
+	var walking := false                       # (a walk under way: its legs are the walk's, not a pose)
+	for a2: Actor in actors.values():
+		walking = walking or not a2.motion._gait.is_empty()
+	_frame = {"id": chosen, "step": _play_steps, "heroes": heroes, "walk": walking}
 	if row == "pair":
 		for k in 2:
 			var hid: String = _pair_actor(k).id
@@ -2442,9 +2481,10 @@ func _apply_frame() -> void:
 		var mine: Dictionary = pose_now
 		if row == "pair":
 			mine = _pose_for(0 if a.id == hero_id else 1)
+		_both_follow(a, mine)
 		var full := _full(mine)
 		var ph := {}
-		for ch: String in ["arm_l", "arm_r", "head"]:
+		for ch: String in (["arm_l", "arm_r", "head", "body"] if bool(_frame.get("walk", false)) else ["arm_l", "arm_r", "head", "legs", "body"]):
 			if full.has(ch):
 				ph[ch] = full[ch]
 		var hold := ph.duplicate(true)
@@ -2582,6 +2622,23 @@ func _frame_fix() -> void:
 				changed += 1
 			if changed > n0:
 				phase[key] = spec
+		if not bool(_frame.get("walk", false)):
+			changed += _fix_legs(phase, cap.get("legs", {}), mine.get("legs", {}) if mine.get("legs", null) is Dictionary else {}, side, a)
+		var b0: Dictionary = cap.get("body", {})
+		var b1: Dictionary = mine.get("body", {}) if mine.get("body", null) is Dictionary else {}
+		for bk: String in ["lean", "chest"]:
+			var db := float(b1.get(bk, b0.get(bk, 0.0))) - float(b0.get(bk, 0.0))
+			if absf(db) < 2.0:
+				continue
+			var to_b := float(b1.get(bk, 0.0))
+			if side == "left" and a.motion.view != "side":
+				db = -db
+				to_b = -to_b
+			var bw: Variant = phase.get("body", null)
+			var bs: Dictionary = (bw as Dictionary).duplicate(true) if bw is Dictionary else {}
+			_shift(bs, bk, db, to_b, 1.0)
+			phase["body"] = bs
+			changed += 1
 		var dt := _head_tilt(ed) - float(cap["head"]["tilt"])
 		if absf(dt) >= 2.0:
 			if side == "left" and a.motion.view != "side":
@@ -2621,6 +2678,98 @@ func _frame_fix() -> void:
 	_say("Зафиксировано: %s. Действие на конце этого шага, с правкой." % ", ".join(wrote))
 
 
+## A pair of numbers ([x, y]: a foot) of a step moved by (dx, dy); a swing's base moves; none there: set to `to`.
+static func _shift_pair(spec: Dictionary, key: String, dx: float, dy: float, to: Variant) -> void:
+	var v: Variant = spec.get(key, null)
+	if v is Dictionary and (v as Dictionary).get("base", null) is Array:
+		var b: Array = v["base"]
+		v["base"] = [snappedf(float(b[0]) + dx, 0.01), snappedf(float(b[1]) + dy, 0.01)]
+	elif v is Array and (v as Array).size() >= 2:
+		spec[key] = [snappedf(float(v[0]) + dx, 0.01), snappedf(float(v[1]) + dy, 0.01)]
+	elif to is Array:
+		spec[key] = [snappedf(float(to[0]), 0.01), snappedf(float(to[1]), 0.01)]
+
+
+## The legs changed on the frame, into the step: the feet, the knees and hips, how low, how far over, which in front.
+## (In screen terms both ways; an action played for the left side gets them mirrored.) The number of changes.
+func _fix_legs(phase: Dictionary, l0: Dictionary, l1: Dictionary, side: String, a: Actor) -> int:
+	if side == "left":
+		l0 = a.motion._mirror_legs(l0)
+		l1 = a.motion._mirror_legs(l1)
+	var lw: Variant = phase.get("legs", null)
+	var ls: Dictionary = (lw as Dictionary).duplicate(true) if lw is Dictionary else {}
+	var n := 0
+	var angles := ["hip_l", "knee_l", "hip_r", "knee_r"]
+	var free0 := l0.has("hip_l")
+	var free1 := l1.has("hip_l")
+	if free1 and not free0:                    # (pulled off the floor or by a knee: the legs in angles now)
+		for k: String in angles:
+			if l1.has(k):
+				ls[k] = snappedf(float(l1[k]), 1.0)
+		ls.erase("foot_l")
+		ls.erase("foot_r")
+		n += 1
+	elif free0 and not free1:                  # (pulled down into a squat: the feet on the floor again)
+		for k: String in angles + ["hip", "knee"]:
+			ls.erase(k)
+		for f: String in ["foot_l", "foot_r"]:
+			ls[f] = l1.get(f, [0.0, 0.0])
+		n += 1
+	else:
+		for k: String in angles:
+			var d := float(l1.get(k, l0.get(k, 0.0))) - float(l0.get(k, 0.0))
+			if absf(d) >= 2.0:
+				_shift(ls, k, d, float(l1.get(k, 0.0)), 1.0)
+				n += 1
+		for f: String in ["foot_l", "foot_r"]:
+			if l1.get(f, null) is Array and l0.get(f, null) is Array:
+				var dx := float(l1[f][0]) - float(l0[f][0])
+				var dy := float(l1[f][1]) - float(l0[f][1])
+				if absf(dx) >= 0.02 or absf(dy) >= 0.02:
+					_shift_pair(ls, f, dx, dy, l1[f])
+					n += 1
+	for k: String in ["drop", "shift"]:
+		var d2 := float(l1.get(k, l0.get(k, 0.0))) - float(l0.get(k, 0.0))
+		if absf(d2) >= 0.02:
+			_shift(ls, k, d2, float(l1.get(k, 0.0)), 0.01)
+			n += 1
+	if str(l1.get("front", "")) != str(l0.get("front", "")):
+		if str(l1.get("front", "")) in ["l", "r"]:
+			ls["front"] = str(l1["front"])
+		else:
+			ls.erase("front")
+		n += 1
+	if n > 0:
+		phase["legs"] = ls
+	return n
+
+
+## «Обе»: one action for both arms (the second mirrors the first): on a frame the arm moved last is copied onto the
+## other one, so what is seen is what is written.
+func _both_follow(a: Actor, mine: Dictionary) -> void:
+	var e: Dictionary = _frame.get("heroes", {}).get(a.id, {})
+	if str(e.get("side", "")) != "both" or not (mine.get("arm_l", null) is Dictionary and mine.get("arm_r", null) is Dictionary):
+		return
+	var last: Dictionary = _frame.get("last_arms", {})
+	var sl := JSON.stringify(mine["arm_l"])
+	var sr := JSON.stringify(mine["arm_r"])
+	var src := ""
+	if last.has("arm_l") and sl != str(last["arm_l"]) and sr == str(last["arm_r"]):
+		src = "arm_l"
+	elif last.has("arm_r") and sr != str(last["arm_r"]) and sl == str(last["arm_l"]):
+		src = "arm_r"
+	if src != "":
+		var dst := "arm_r" if src == "arm_l" else "arm_l"
+		var copy: Dictionary = (mine[src] as Dictionary).duplicate(true)
+		copy.erase("front")                      # (over the other arm: one of them only)
+		if (mine[dst] as Dictionary).has("front"):
+			copy["front"] = mine[dst]["front"]
+		mine[dst] = copy
+		for k: String in hand_custom.get(a.id, {}).keys():   # (and the card's hand: the same on both)
+			pass
+	_frame["last_arms"] = {"arm_l": JSON.stringify(mine["arm_l"]), "arm_r": JSON.stringify(mine["arm_r"])}
+
+
 ## Out of the frame: the action from its start, fast, up to that moment (held there when `hold`), the arms its own.
 func _frame_replay(hold: bool) -> void:
 	var back := int(_frame.get("step", _play_steps))
@@ -2646,6 +2795,21 @@ func _seek_to(n: int) -> void:
 	_seek = {"phase": n}
 	_resume_at = 1 << 30
 	_dirty_state = true
+
+
+## The chosen action played to its end and held (a pose): its last step (none: -1). A walk or a return to rest ends
+## somewhere else: not held.
+func _held_step() -> int:
+	if chosen == "" or _stopped or _play_steps < 2 or not actions().has(chosen) or _main() == null:
+		return -1
+	var def: Dictionary = actions()[chosen]
+	var phs: Array = def.get(_def_phases_key(def, _main()), [])
+	if phs.is_empty() or _run_of(_main()) != null:
+		return -1
+	var last: Variant = phs[-1]
+	if last is Dictionary and (str(last.get("name", "")) == "return" or (last as Dictionary).values().has("rest")):
+		return -1
+	return phs.size() - 1
 
 
 func _seek_reached() -> bool:
@@ -2695,7 +2859,7 @@ func _frame_state(st: Dictionary) -> void:
 	var m := _main()
 	if not _frame.is_empty():
 		var e: Dictionary = _frame["heroes"].get(m.id if m != null and _frame["heroes"].has(m.id) else _frame["heroes"].keys()[0], {})
-		st["frame"] = {"id": _frame["id"], "phase": int(e.get("phase", 0)), "loop": bool(e.get("loop", false)), "mid": bool(e.get("mid", false)), "heroes": _frame["heroes"].keys()}
+		st["frame"] = {"id": _frame["id"], "phase": int(e.get("phase", 0)), "loop": bool(e.get("loop", false)), "mid": bool(e.get("mid", false)), "heroes": _frame["heroes"].keys(), "both": str(e.get("side", "")) == "both", "walk": bool(_frame.get("walk", false))}
 	else:
 		st["frame"] = null
 	# the chosen action's steps (the chips «шаг 1 2 3»), and the one it is in now
@@ -2707,7 +2871,7 @@ func _frame_state(st: Dictionary) -> void:
 				steps.append({"name": str(ph.get("name", "")), "loop": bool(ph.get("loop", false)), "time": float(ph.get("time", 0.5))})
 	st["steps"] = steps
 	var r: Variant = _run_of(m) if tab == 0 else null
-	st["step_now"] = r.i if r != null and r.i < r.phases.size() else (int(st["frame"]["phase"]) if st["frame"] != null else -1)
+	st["step_now"] = r.i if r != null and r.i < r.phases.size() else (int(st["frame"]["phase"]) if st["frame"] != null else (_held_step() if tab == 0 else -1))
 	var dr := {}
 	for id: String in drafts:
 		dr[id] = {"n": int(_draft_n.get(id, 0)), "saved": int(_draft_saved.get(id, -1)) == int(_draft_n.get(id, 0)), "title": _title_of(drafts[id], id)}
@@ -3641,8 +3805,8 @@ func _dot_points(a: Actor) -> Dictionary:
 	for sd: String in ["l", "r"]:              # the knees (the legs in angles, as the elbows do the arms)
 		if p.chains.has("foot_" + sd):
 			out["knee_" + sd] = p.joint_position(p.chains["foot_" + sd].b.name)
-	if not _frame.is_empty():
-		for k: String in ["foot_l", "foot_r", "knee_l", "knee_r", "body", "neck"]:
+	if not _frame.is_empty() and bool(_frame.get("walk", false)):
+		for k: String in ["foot_l", "foot_r", "knee_l", "knee_r", "body"]:
 			out.erase(k)
 	return out
 
@@ -3659,6 +3823,14 @@ func _draw_dots(canvas: Node2D) -> void:
 				canvas.draw_line(tr[i - 1], tr[i], Color(C_MAIN, float(i) / tr.size() * 0.8), 3.0, true)
 	if tab != 1 or not _dots_on or hand_cam > 0.0:      # (the camera close on a hand: the dots would hide it)
 		return
+	if row == "pair":                          # (the other hero's dots, fainter: take one and it is the one edited)
+		var o: Actor = _pair_actor(1 - pair_edit)
+		if o != null and o != a:
+			var po := _dot_points(o)
+			for k: String in po:
+				var r0: float = DOT * 0.8 * (0.75 if k.begins_with("elbow") or k.begins_with("knee") else (0.6 if k.begins_with("turn") else 1.0))
+				canvas.draw_circle(po[k], r0 + 2.0, Color(1, 1, 1, 0.55), true, -1.0, true)
+				canvas.draw_circle(po[k], r0, Color(C_DOT_LIMB, 0.45), true, -1.0, true)
 	var pts := _dot_points(a)
 	for k: String in pts:
 		var at: Vector2 = pts[k]
@@ -3733,6 +3905,12 @@ func _input(event: InputEvent) -> void:
 		return
 	if camera != null and camera.on:
 		m = camera.transform().affine_inverse() * m      # (a wide location: the dots are in the world, the camera moved)
+	if row == "pair" and _drag == "" and _dots_on and hand_cam <= 0.0 and event is InputEventMouseButton 			and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT 			and _pick(a, m) == "":
+		var ko := 1 - pair_edit
+		var other: Actor = _pair_actor(ko)
+		if other != null and _pick(other, m) != "":
+			_pick_edit(ko)
+			a = _edited()
 	if _dots_mouse(event, a, m):
 		get_viewport().set_input_as_handled()
 
@@ -4333,6 +4511,15 @@ func run(line: String) -> void:
 			var cf := FileAccess.open(":".join(bits.slice(1)), FileAccess.WRITE)
 			cf.store_string(DisplayServer.clipboard_get())
 			cf.close()
+		"pset":                        # pset:<legs|body|head|arm_l|arm_r>:<key>:<number | x,y>: one number of the pose
+			if not (pose_now.get(bits[1], null) is Dictionary):
+				pose_now[bits[1]] = {} if bits[1] != "head" else {"tilt": _head_tilt(pose_now)}
+			var pv: String = bits[3] if bits.size() > 3 else "0"
+			if "," in pv:
+				pose_now[bits[1]][bits[2]] = [float(pv.get_slice(",", 0)), float(pv.get_slice(",", 1))]
+			else:
+				pose_now[bits[1]][bits[2]] = float(pv)
+			_apply_pose()
 		"arm":                         # arm:arm_r:<raise>:<elbow>[:front]: the arm set in angles, as the dots would
 			if not (pose_now.get(bits[1], null) is Dictionary):
 				pose_now[bits[1]] = {}

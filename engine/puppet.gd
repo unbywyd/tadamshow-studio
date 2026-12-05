@@ -403,7 +403,7 @@ func _build_part(part_name: String, skin_dir: String) -> Part:
 	if image != null:
 		var used := image.get_used_rect()
 		p.painted = Rect2(p.sprite.position + Vector2(used.position), used.size)
-		if part_name == "head":
+		if part_name in ["head", "skirt"]:        # (a skirt: its silhouette is where a hand on the hip goes)
 			_measure_edges(p, image)
 		p.center = p.sprite.position + _paint_center(image)
 		image.generate_mipmaps()
