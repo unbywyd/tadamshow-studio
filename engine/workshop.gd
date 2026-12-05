@@ -3821,7 +3821,7 @@ func _draw_dots(canvas: Node2D) -> void:
 			var tr: Array = _trail[h]
 			for i in range(1, tr.size()):
 				canvas.draw_line(tr[i - 1], tr[i], Color(C_MAIN, float(i) / tr.size() * 0.8), 3.0, true)
-	if tab != 1 or not _dots_on or hand_cam > 0.0:      # (the camera close on a hand: the dots would hide it)
+	if tab != 1 or not (_dots_on or not _frame.is_empty()) or hand_cam > 0.0:      # (the camera close on a hand: the dots would hide it)
 		return
 	if row == "pair":                          # (the other hero's dots, fainter: take one and it is the one edited)
 		var o: Actor = _pair_actor(1 - pair_edit)
@@ -3905,7 +3905,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if camera != null and camera.on:
 		m = camera.transform().affine_inverse() * m      # (a wide location: the dots are in the world, the camera moved)
-	if row == "pair" and _drag == "" and _dots_on and hand_cam <= 0.0 and event is InputEventMouseButton 			and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT 			and _pick(a, m) == "":
+	if row == "pair" and _drag == "" and (_dots_on or not _frame.is_empty()) and hand_cam <= 0.0 and event is InputEventMouseButton 			and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT 			and _pick(a, m) == "":
 		var ko := 1 - pair_edit
 		var other: Actor = _pair_actor(ko)
 		if other != null and _pick(other, m) != "":
@@ -3916,7 +3916,7 @@ func _input(event: InputEvent) -> void:
 
 
 func _dots_mouse(event: InputEvent, a: Actor, m: Vector2) -> bool:
-	if not _dots_on or hand_cam > 0.0:
+	if not (_dots_on or not _frame.is_empty()) or hand_cam > 0.0:
 		_hover = ""
 		return false
 	if event is InputEventMouseMotion:
