@@ -12,6 +12,40 @@
    "held": "wear"
   }
  ],
+ "hands": {
+  "play_bass_hand1": {
+   "free": true,
+   "index": [
+    94,
+    5,
+    0
+   ],
+   "middle": [
+    115,
+    5,
+    0
+   ],
+   "pinky": [
+    10,
+    8,
+    0
+   ],
+   "pitch": -60,
+   "ring": [
+    -20,
+    8,
+    0
+   ],
+   "roll": 20,
+   "thumb": [
+    33,
+    27,
+    0
+   ],
+   "together": 0,
+   "turn": 21
+  }
+ },
  "beats": [
   {
    "arm": "arm_l",
@@ -39,11 +73,11 @@
     "hand_front": true
    },
    "arm_r": {
-    "raise": 5,
-    "elbow": 110,
+    "raise": -4,
+    "elbow": 118,
     "shoulder": -0.03,
     "wrist": -79,
-    "look": "fret"
+    "look": "play_bass_hand1"
    },
    "head": -20
   },
@@ -52,13 +86,13 @@
    "loop": true,
    "arm_l": {
     "raise": {
-     "base": -31.5,
+     "base": -31,
      "amp": -9.5,
      "rate": 0.63
     },
-    "elbow": -8.5,
+    "elbow": -9,
     "wrist": {
-     "base": 60,
+     "base": 59,
      "amp": 7,
      "rate": 0.63
     },
@@ -68,25 +102,25 @@
    },
    "arm_r": {
     "raise": {
-     "base": -2.5,
+     "base": 39,
      "amp": 26.5,
      "rate": 0.63
     },
     "elbow": {
-     "base": 112,
+     "base": 110,
      "amp": -10,
      "rate": 0.63
     },
-    "shoulder": -0.08,
+    "shoulder": -0.03,
     "wrist": {
-     "base": -80,
+     "base": -79,
      "amp": 10,
      "rate": 2
     },
-    "look": "fret"
+    "look": "play_bass_hand1"
    },
    "head": {
-    "base": 18,
+    "base": -20,
     "amp": 4,
     "rate": 0.63
    },
@@ -117,7 +151,7 @@
     "hand_front": true
    },
    "arm_r": {
-    "raise": 5,
+    "raise": 39,
     "elbow": 110,
     "shoulder": -0.03,
     "wrist": -79,
