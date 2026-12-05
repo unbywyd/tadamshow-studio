@@ -12,15 +12,19 @@
      "dy": 0.25
     },
     "contact": true,
-    "look": "fist"
+    "look": "fist",
+    "front": true
    },
    "arm_l": {
     "at": {
-     "to": "hip"
+     "to": "belly",
+     "dx": -0.35,
+     "dy": -0.1
     },
     "contact": true,
     "look": "back",
-    "aim": 105
+    "elbow": "down",
+    "aim": 180
    },
    "head": 8,
    "body": {

@@ -1198,11 +1198,11 @@ func _landmark(ch: String, spec: Dictionary, aim: Variant = null) -> Vector2:
 		if vh != null:                       # a recorded head: its own width
 			side = box.get_center().x + ls * box.size.x * 0.62
 		local.x = side + ls * (float(lm[1]) + float(spec.get("dx", 0.0))) * hand_len[ch] / absf(puppet.scale.x)
-	# a hero in a skirt: its hip is the skirt's edge at the waist (the pelvis under it is drawn narrower and lower:
+	# a hero in a skirt: its hip is the skirt's edge a third down it (at the waist: too high, a long arm's elbow went up to the shoulder) (the pelvis under it is drawn narrower and lower:
 	# the owner, 05.12 - the cow's hand «on the hip» went onto the middle of her skirt)
 	var sk: Variant = puppet.parts.get("skirt", null)
 	if str(spec["to"]) == "hip" and view != "side" and sk != null and sk.edge_r.size() > 0 and sk.painted.size.y > 0.0:
-		var ky: float = sk.painted.position.y + sk.painted.size.y * (0.12 + float(spec.get("dy", 0.0)) * 0.5)
+		var ky: float = sk.painted.position.y + sk.painted.size.y * (0.35 + float(spec.get("dy", 0.0)) * 0.5)
 		var row2: int = clampi(int(ky - sk.sprite.position.y), 0, sk.edge_r.size() - 1)
 		var ex: float = sk.edge_r[row2] if ls > 0.0 else sk.edge_l[row2]
 		part = sk
