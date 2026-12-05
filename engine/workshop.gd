@@ -125,6 +125,15 @@ static var _stopped := false         # «Стоп» pressed: a stage made again 
 static var _play_steps := 0         # physics steps since the chosen action started (to come back to its moment)
 var _resume_at := -1                # a stage made again on a pause: run the action fast up to that step, then hold
 var _steps_wanted := 0
+# «ПРАВИТЬ КАДР» (the owner, 05.12, stage 2): on a pause the action is held where it is (its runs frozen), the arms and
+# the head go into a pose the dots change, «Зафиксировать» writes what was changed into the step (phase) the pause is
+# in, and the action plays again up to that moment. {id, step, heroes: {hero: {run, phase, side, cap}}}
+var _frame: Dictionary = {}
+var _seek: Dictionary = {}           # «к шагу N»: the action played fast up to the end of its phase N, then held
+static var drafts: Dictionary = {}       # action id -> the action as edited here (played; not saved yet)
+static var _draft_orig: Dictionary = {}  # action id -> as it was before the first edit
+static var _draft_n: Dictionary = {}     # action id -> edits made
+static var _draft_saved: Dictionary = {} # action id -> the edits counted when it was saved last
 var _acc := 0.0
 var _over_mode := false             # laid over what plays, instead of a clean switch
 var _loop := false
@@ -648,10 +657,12 @@ func _physics_process(delta: float) -> void:
 			_issue_due()
 			_one_step(delta)
 			n += 1
-			if _play_steps >= _resume_at:
+			if _play_steps >= _resume_at or (not _seek.is_empty() and _seek_reached()):
 				_resume_at = -1
+				_seek = {}
+				_dirty_state = true
 		return
-	if paused:
+	if paused and _frame.is_empty():
 		while _steps_wanted > 0:
 			_steps_wanted -= 1
 			_one_step(delta)
@@ -1337,6 +1348,8 @@ func _location_def(id: String) -> Dictionary:
 
 
 func _show_mode(i: int) -> void:
+	if i != 1:
+		_frame = {}
 	_emit("mode", {"tab": ["mechanics", "poses", "location"][clampi(i, 0, 2)]})
 	if ((i == 2 and location != "") or _wide) != camera_on:
 		tab = i                                   # (the camera comes on or goes off: the scene is made again)
@@ -1809,6 +1822,10 @@ func _say(text: String) -> void:
 
 
 func _reload() -> void:
+	if not _frame.is_empty():
+		_play_steps = int(_frame["step"])
+		tab = 0
+		_frame = {}
 	_reloading = true
 	_save_poses()
 	get_tree().reload_current_scene()
@@ -1819,6 +1836,7 @@ func _reload() -> void:
 func _play(id: String) -> void:
 	if not actions().has(id):
 		return
+	_frame = {}
 	var act: Dictionary = actions()[id]
 	# an action for two with one hero on the stage: the rubric's heroes come out together, and it plays again
 	var for_two: bool = act.has("pair") or act.get("partner_only", false) or id in ["give", "receive"]
@@ -2307,6 +2325,9 @@ func rest_pose(who: Actor = null) -> Dictionary:
 
 ## The pose on the heroes: held as a little action that owns every channel.
 func _apply_pose() -> void:
+	if not _frame.is_empty():
+		_apply_frame()
+		return
 	_pending = {}
 	_due_lines.clear()
 	_pair_store()
@@ -2328,6 +2349,369 @@ func _apply_pose() -> void:
 		a.motion.runs = a.motion.runs.filter(func(r) -> bool: return not r.done)
 		a.motion.play({"id": "_pose", "phases": [ph, hold]})
 	_dirty_state = true
+
+
+# ----------------------------------------------------------------------------- «Править кадр» (stage 2)
+
+## The run of the chosen action on a hero (the forced-elbow copy "_try" counts; a pair's answering half has its own id).
+func _run_of(a: Actor) -> Variant:
+	if a == null:
+		return null
+	for r in a.motion.runs:
+		if r.done or r.id in ["_pose", "_rested"]:
+			continue
+		if r.id == "_try" or not str(r.id).begins_with("_"):
+			return r
+	return null
+
+
+## The action's definition a run plays (the copy "_try" is the chosen one with its elbow forced).
+func _def_id(run_id: String) -> String:
+	return chosen if run_id == "_try" else run_id
+
+
+## The phases of a definition as a hero plays them (a profile action on a frontal hero: its "front" phases).
+func _def_phases_key(def: Dictionary, a: Actor) -> String:
+	return "front" if def.get("view", "") == "side" and a.motion.view != "side" and def.has("front") else "phases"
+
+
+## What the hero shows now, as a pose: the arms in angles (with their layers, look, wrist, shoulder) and the head.
+func _capture(a: Actor) -> Dictionary:
+	var ang := _in_angles({"arm_l": {"at": [0.0, 0.0]}, "arm_r": {"at": [0.0, 0.0]}}, a)
+	var p := {}
+	for ch: String in ["arm_l", "arm_r"]:
+		var c: Variant = a.motion.chans[ch]
+		var d := {"raise": float(ang[ch].get("raise", 0.0)), "elbow": float(ang[ch].get("elbow", 0.0))}
+		if bool(c.now.get("front", false)):
+			d["front"] = true
+		var bh := str(c.now.get("behind", ""))
+		if bh != "":
+			d["behind"] = bh
+		if bool(c.now.get("hand_front", false)):
+			d["hand_front"] = true
+		var lk := str(c.now.get("look", ""))
+		if lk != "" and lk != "auto":
+			d["look"] = lk
+		if c.now.get("wrist", null) is float:
+			d["wrist"] = snappedf(float(c.now["wrist"]), 1.0)
+		if c.now.get("shoulder", null) is float:
+			d["shoulder"] = snappedf(float(c.now["shoulder"]), 0.01)
+		p[ch] = d
+	var hc: Variant = a.motion.chans["head"]
+	p["head"] = {"tilt": snappedf(float(hc.now.get("tilt", 0.0)), 1.0), "drop": snappedf(float(hc.now.get("drop", 0.0)), 0.01)}
+	return p
+
+
+func _frame_start() -> void:
+	if not _frame.is_empty():
+		return
+	if tab != 0 or chosen == "" or not paused:
+		_say("Править кадр можно на паузе действия.")
+		return
+	var heroes := {}
+	for a: Actor in actors.values():
+		var r: Variant = _run_of(a)
+		if r == null or r.i < 0 or r.i >= r.phases.size():
+			continue
+		var lp := bool(r.phases[r.i].get("loop", false))
+		var mid: bool = r.t < (minf(r.ease_time, 4.0) if lp else r.length) - 2.0 * MotionScript.DT
+		heroes[a.id] = {"run": r.id, "phase": r.i, "side": r.side, "loop": lp, "mid": mid, "cap": _capture(a)}
+		r.frozen = true
+	if heroes.is_empty():
+		_say("Действие уже кончилось: поставьте паузу, пока оно идёт.")
+		return
+	_frame = {"id": chosen, "step": _play_steps, "heroes": heroes}
+	if row == "pair":
+		for k in 2:
+			var hid: String = _pair_actor(k).id
+			pair_pose[k] = (heroes[hid]["cap"] as Dictionary).duplicate(true) if heroes.has(hid) else _capture(_pair_actor(k))
+		pose_now = pair_pose[pair_edit]
+	else:
+		var m: Actor = _main()
+		pose_now = (heroes[m.id]["cap"] if heroes.has(m.id) else _capture(m)).duplicate(true)
+	_show_mode(1)                              # (the dots; _apply_pose puts the frame's pose on)
+	_log("frame", "правка кадра «%s», шаг %d" % [_title_of(actions()[chosen], chosen), int((heroes.values()[0] as Dictionary)["phase"]) + 1])
+	_say("Кадр держится. Тяните точки рук и головы, меняйте кисти и слои, потом «Зафиксировать».")
+	_dirty_state = true
+
+
+## The frame's pose on the heroes: a little action owning the arms and the head; the action itself is held (frozen).
+func _apply_frame() -> void:
+	_pair_store()
+	for a: Actor in actors.values():
+		var mine: Dictionary = pose_now
+		if row == "pair":
+			mine = _pose_for(0 if a.id == hero_id else 1)
+		var full := _full(mine)
+		var ph := {}
+		for ch: String in ["arm_l", "arm_r", "head"]:
+			if full.has(ch):
+				ph[ch] = full[ch]
+		var hold := ph.duplicate(true)
+		ph["time"] = 0.12
+		hold["time"] = 1.0
+		hold["loop"] = true
+		for r in a.motion.runs:
+			if r.id == "_pose":
+				r.done = true
+				r.owned.clear()
+		a.motion.runs = a.motion.runs.filter(func(r) -> bool: return not r.done)
+		a.motion.play({"id": "_pose", "phases": [ph, hold]})
+	_dirty_state = true
+
+
+## A number of an action's step changed by d (a swing keeps its swing: its base moves); none there: set to `to`.
+static func _shift(spec: Dictionary, key: String, d: float, to: float, snap: float) -> void:
+	var v: Variant = spec.get(key, null)
+	if v is Dictionary and (v as Dictionary).has("base"):
+		v["base"] = snappedf(float(v["base"]) + d, snap)
+	elif v is float or v is int:
+		spec[key] = snappedf(float(v) + d, snap)
+	else:
+		spec[key] = snappedf(to, snap)
+
+
+## «Зафиксировать»: what was changed on the frame goes into the step the pause is in; the action plays to that moment.
+func _frame_fix() -> void:
+	if _frame.is_empty():
+		return
+	_pair_store()
+	var wrote: Array = []
+	var notes: Array = []
+	for hid: String in _frame["heroes"]:
+		var e: Dictionary = _frame["heroes"][hid]
+		var a: Actor = actors.get(hid, null)
+		if a == null:
+			continue
+		var did := _def_id(str(e["run"]))
+		if not actions().has(did):
+			notes.append("«%s» не нашлось" % did)
+			continue
+		var mine: Dictionary = pose_now
+		if row == "pair":
+			mine = _pose_for(0 if hid == hero_id else 1)
+		elif hid != _main().id:
+			continue                              # (several heroes, one action: the main one's frame is the edit)
+		var ed := _in_angles(mine, a)
+		var cap: Dictionary = e["cap"]
+		var def: Dictionary = (drafts[did] if drafts.has(did) else actions()[did]).duplicate(true)
+		var pk := _def_phases_key(def, a)
+		var phases: Array = def.get(pk, [])
+		var pi := int(e["phase"])
+		if pi < 0 or pi >= phases.size():
+			continue
+		var phase: Dictionary = phases[pi]
+		var side := str(e["side"])
+		var changed := 0
+		if side != "both" and phase.has("arms"):  # (one spec for both arms, edited one by one: each its own now)
+			phase["arm_l"] = (phase["arms"] as Variant)
+			phase["arm_r"] = (phase["arms"] as Variant)
+			if phase["arms"] is Dictionary:
+				phase["arm_l"] = (phase["arms"] as Dictionary).duplicate(true)
+				phase["arm_r"] = (phase["arms"] as Dictionary).duplicate(true)
+			phase.erase("arms")
+		for ch: String in ["arm_l", "arm_r"]:
+			var key: String = ch
+			if side == "left":
+				key = "arm_r" if ch == "arm_l" else "arm_l"
+			elif side == "both":
+				key = "arms" if phase.has("arms") else "arm_r"
+			var c0: Dictionary = cap.get(ch, {})
+			var c1: Dictionary = ed.get(ch, {}) if ed.get(ch, null) is Dictionary else {}
+			var was: Variant = phase.get(key, null)
+			var spec: Dictionary = (was as Dictionary).duplicate(true) if was is Dictionary else {}
+			var n0 := changed
+			var dr := float(c1.get("raise", c0["raise"])) - float(c0["raise"])
+			var de := float(c1.get("elbow", c0["elbow"])) - float(c0["elbow"])
+			if absf(dr) >= 2.0 or absf(de) >= 2.0:
+				if spec.has("at") or not (spec.has("raise") or spec.has("elbow")):
+					if spec.get("at", null) is Dictionary and (spec["at"] as Dictionary).has("to"):
+						notes.append("рука шла к месту «%s»: теперь она в углах" % str(spec["at"]["to"]))
+					spec.erase("at")
+					spec["raise"] = snappedf(float(c1.get("raise", c0["raise"])), 1.0)
+					spec["elbow"] = snappedf(float(c1.get("elbow", c0["elbow"])), 1.0)
+				else:
+					if spec.get("elbow", null) is String:
+						spec.erase("elbow")
+					_shift(spec, "raise", dr, float(c1.get("raise", 0.0)), 1.0)
+					_shift(spec, "elbow", de, float(c1.get("elbow", 0.0)), 1.0)
+				changed += 1
+			var dw := float(c1.get("wrist", c0.get("wrist", 0.0))) - float(c0.get("wrist", 0.0))
+			if absf(dw) >= 2.0:
+				_shift(spec, "wrist", dw, float(c1.get("wrist", 0.0)), 1.0)
+				changed += 1
+			var dsh := float(c1.get("shoulder", c0.get("shoulder", 0.0))) - float(c0.get("shoulder", 0.0))
+			if absf(dsh) >= 0.01:
+				_shift(spec, "shoulder", dsh, float(c1.get("shoulder", 0.0)), 0.01)
+				changed += 1
+			for f: String in ["front", "hand_front"]:
+				if bool(c1.get(f, false)) != bool(c0.get(f, false)):
+					if bool(c1.get(f, false)):
+						spec[f] = true
+					else:
+						spec.erase(f)
+					changed += 1
+			if str(c1.get("behind", "")) != str(c0.get("behind", "")):
+				if str(c1.get("behind", "")) != "":
+					spec["behind"] = str(c1["behind"])
+				else:
+					spec.erase("behind")
+				changed += 1
+			# the card's hand (a ready one, or one of its own) and its sleeve: into the step, and off the card
+			var hc: Dictionary = hand_custom.get(hid, {}).get(ch, {})
+			if not hc.is_empty():
+				var hn := str(hc.get("name", "own"))
+				if hn == "own" or hn == "" or not HAND3D_GD.LOOKS.has(hn) or hn.begins_with(did + "_hand"):
+					var hands: Dictionary = def.get("hands", {})
+					hn = "%s_hand%d" % [did, hands.size() + 1]
+					var body: Dictionary = hc.duplicate(true)
+					body.erase("name")
+					hands[hn] = body
+					def["hands"] = hands
+					HAND3D_GD.LOOKS[hn] = body
+				spec["look"] = hn
+				hand_custom[hid].erase(ch)
+				changed += 1
+			var hl := str(hand_layer.get(hid, {}).get(ch, ""))
+			if hl in ["over", "under"]:
+				if hl == "over":
+					spec["hand_front"] = true
+				else:
+					spec.erase("hand_front")
+				hand_layer[hid].erase(ch)
+				changed += 1
+			if changed > n0:
+				phase[key] = spec
+		var dt := _head_tilt(ed) - float(cap["head"]["tilt"])
+		if absf(dt) >= 2.0:
+			if side == "left" and a.motion.view != "side":
+				dt = -dt
+			var hv: Variant = phase.get("head", null)
+			if hv is Dictionary and not (hv as Dictionary).has("base"):
+				var hd: Dictionary = (hv as Dictionary).duplicate(true)
+				_shift(hd, "tilt", dt, dt, 1.0)
+				phase["head"] = hd
+			elif hv is Dictionary:
+				hv["base"] = snappedf(float(hv["base"]) + dt, 1.0)
+			elif hv is float or hv is int:
+				phase["head"] = snappedf(float(hv) + dt, 1.0)
+			else:
+				phase["head"] = snappedf(dt, 1.0)
+			changed += 1
+		if changed == 0:
+			continue
+		phases[pi] = phase
+		def[pk] = phases
+		if not _draft_orig.has(did):
+			_draft_orig[did] = (actions()[did] as Dictionary).duplicate(true)
+		drafts[did] = def
+		actions()[did] = def
+		_draft_n[did] = int(_draft_n.get(did, 0)) + 1
+		wrote.append("«%s» шаг %d (%s)" % [_title_of(def, did), pi + 1, str(_hero_def(hid).get("title", hid))])
+	_hand_apply()
+	if wrote.is_empty():
+		_say("Ничего не изменилось: подвиньте руку, голову, кисть или слой.")
+		return
+	_log("frame", "зафиксировано: %s%s" % [", ".join(wrote), ("; " + "; ".join(notes)) if not notes.is_empty() else ""])
+	_publish_catalog()
+	var m: Actor = _main()
+	var me: Dictionary = _frame["heroes"].get(m.id, _frame["heroes"].values()[0]) if m != null else _frame["heroes"].values()[0]
+	_frame = {}
+	_seek_to(int(me["phase"]))
+	_say("Зафиксировано: %s. Действие на конце этого шага, с правкой." % ", ".join(wrote))
+
+
+## Out of the frame: the action from its start, fast, up to that moment (held there when `hold`), the arms its own.
+func _frame_replay(hold: bool) -> void:
+	var back := int(_frame.get("step", _play_steps))
+	var id: String = str(_frame.get("id", chosen))
+	_frame = {}
+	_show_mode(0)
+	_play(id)
+	_set_paused(hold)
+	_resume_at = back
+	_dirty_state = true
+
+
+## «К шагу N»: the action from its start up to the end of its step n (a repeating step: once it has got there).
+func _seek_to(n: int) -> void:
+	if chosen == "" or not actions().has(chosen):
+		return
+	var id := chosen
+	_frame = {}
+	if tab != 0:
+		_show_mode(0)
+	_play(id)
+	_set_paused(true)
+	_seek = {"phase": n}
+	_resume_at = 1 << 30
+	_dirty_state = true
+
+
+func _seek_reached() -> bool:
+	if _play_steps > 60 * 90:
+		return true
+	var r: Variant = _run_of(_main())
+	if r == null:
+		return _play_steps > 30                  # (its lines not issued yet, or it is over)
+	var n := int(_seek["phase"])
+	if r.i > n:
+		return true
+	if r.i < n or r.i >= r.phases.size():
+		return false
+	if bool(r.phases[r.i].get("loop", false)):
+		return r.t >= minf(r.ease_time, 4.0)
+	return r.t >= r.length - 1.5 * MotionScript.DT
+
+
+## An edited action back as it was (not saved: nothing to undo on disk).
+func _draft_undo(id: String) -> void:
+	if not _draft_orig.has(id):
+		return
+	actions()[id] = _draft_orig[id]
+	drafts.erase(id)
+	_draft_orig.erase(id)
+	_draft_n.erase(id)
+	_draft_saved.erase(id)
+	_log("frame", "правки «%s» отменены" % id)
+	_publish_catalog()
+	if chosen == id:
+		var back := _play_steps
+		var was_paused := paused
+		_frame = {}
+		_show_mode(0)
+		_play(id)
+		if was_paused:
+			_set_paused(true)
+			_resume_at = back
+
+
+func _overlay_drafts() -> void:
+	for id: String in drafts:
+		actions()[id] = drafts[id]
+
+
+func _frame_state(st: Dictionary) -> void:
+	var m := _main()
+	if not _frame.is_empty():
+		var e: Dictionary = _frame["heroes"].get(m.id if m != null and _frame["heroes"].has(m.id) else _frame["heroes"].keys()[0], {})
+		st["frame"] = {"id": _frame["id"], "phase": int(e.get("phase", 0)), "loop": bool(e.get("loop", false)), "mid": bool(e.get("mid", false)), "heroes": _frame["heroes"].keys()}
+	else:
+		st["frame"] = null
+	# the chosen action's steps (the chips «шаг 1 2 3»), and the one it is in now
+	var steps: Array = []
+	if chosen != "" and actions().has(chosen) and m != null:
+		var def: Dictionary = actions()[chosen]
+		for ph: Variant in def.get(_def_phases_key(def, m), []):
+			if ph is Dictionary:
+				steps.append({"name": str(ph.get("name", "")), "loop": bool(ph.get("loop", false)), "time": float(ph.get("time", 0.5))})
+	st["steps"] = steps
+	var r: Variant = _run_of(m) if tab == 0 else null
+	st["step_now"] = r.i if r != null and r.i < r.phases.size() else (int(st["frame"]["phase"]) if st["frame"] != null else -1)
+	var dr := {}
+	for id: String in drafts:
+		dr[id] = {"n": int(_draft_n.get(id, 0)), "saved": int(_draft_saved.get(id, -1)) == int(_draft_n.get(id, 0)), "title": _title_of(drafts[id], id)}
+	st["drafts"] = dr
 
 
 ## The pose with its arms said in ANGLES, read from the hero as it stands now (what the person sees is what is
@@ -3177,6 +3561,7 @@ func _save_action() -> void:
 	f.close()
 	_log("save", "сохранено действие «%s» из %d поз: %s" % [id, poses.size(), path])
 	reload_actions()
+	_overlay_drafts()
 	_stamp = _actions_stamp()
 	_fill_tiles()
 	_emit("saved", {"kind": "action", "id": id, "files": {"actions/%s.json" % id: act}})   # (what the page sends to the server)
@@ -3224,6 +3609,7 @@ func _save_pair(id: String, title: String, dir: String, core: bool) -> void:
 		f.close()
 	_log("save", "сохранено действие для двоих «%s» + «%s» из %d поз (%s, расстояние %.2f): %s" % [id, id_b, poses.size(), _pair_words(), gap, dir], lead["pair"])
 	reload_actions()
+	_overlay_drafts()
 	_stamp = _actions_stamp()
 	_fill_tiles()
 	_emit("saved", {"kind": "pair", "id": id, "partner": id_b, "files": {"actions/%s.json" % id: lead, "actions/%s.json" % id_b: other}})
@@ -3255,6 +3641,9 @@ func _dot_points(a: Actor) -> Dictionary:
 	for sd: String in ["l", "r"]:              # the knees (the legs in angles, as the elbows do the arms)
 		if p.chains.has("foot_" + sd):
 			out["knee_" + sd] = p.joint_position(p.chains["foot_" + sd].b.name)
+	if not _frame.is_empty():
+		for k: String in ["foot_l", "foot_r", "knee_l", "knee_r", "body", "neck"]:
+			out.erase(k)
 	return out
 
 
@@ -3595,6 +3984,7 @@ func _watch_files() -> void:
 	if st != _stamp:
 		_stamp = st
 		reload_actions()
+		_overlay_drafts()
 		_fill_tiles()
 		_publish_catalog()
 		if tab == 0 and chosen != "" and actions().has(chosen):
@@ -3742,6 +4132,7 @@ func state() -> Dictionary:
 		_items_lib = _item_catalog()
 	st["items_lib"] = _items_lib
 	st["held"] = held
+	_frame_state(st)
 	st["held_now"] = _held_now()
 	var by := {}
 	for h: String in actors:
@@ -4128,7 +4519,8 @@ func run(line: String) -> void:
 		"stack":                       # stack:1 / stack:0: as «Следующее — поверх этого» does
 			_over_mode = bits.size() > 1 and bits[1] == "1"
 		"halt":                        # halt: «Стоп»: everything let go, the heroes at rest, the clock running; the
-			_pending = {}              # chosen action stays chosen (▶ plays it again)
+			_frame = {}                # chosen action stays chosen (▶ plays it again)
+			_pending = {}
 			_due_lines.clear()
 			_let_go()
 			_set_paused(false)
@@ -4164,8 +4556,31 @@ func run(line: String) -> void:
 				for rr in h.motion.runs:
 					if str(rr.id) == bits[1]:
 						h.motion.release(rr)
-		"pause":                       # pause:1 / pause:0: as «Пауза» does
+		"pause":                       # pause:1 / pause:0: as «Пауза» does (a frame being edited: dropped, played on)
+			if not _frame.is_empty() and not (bits.size() > 1 and bits[1] == "1"):
+				_frame_replay(false)
 			_set_paused(bits.size() > 1 and bits[1] == "1")
+		"frame":                       # frame: «Править кадр» (on a pause); frame:fix «Зафиксировать»; frame:off «Отмена»
+			var fw: String = bits[1] if bits.size() > 1 else ""
+			if fw == "fix":
+				_frame_fix()
+			elif fw == "off":
+				if not _frame.is_empty():
+					_frame_replay(true)
+			else:
+				_frame_start()
+		"seek":                        # seek:<n>: the chosen action from its start to the end of its step n (from 0), held
+			_seek_to(int(bits[1]))
+		"draft":                       # draft:save: the edited actions saved (as «Сохранить» does); draft:undo[:<id>]
+			if bits.size() > 1 and bits[1] == "save":
+				var files := {}
+				for did: String in drafts:
+					files["actions/%s.json" % did] = drafts[did]
+					_draft_saved[did] = _draft_n.get(did, 0)
+				_log("save", "сохранены правки действий: %s" % ", ".join(drafts.keys()))
+				_emit("saved", {"kind": "draft", "files": files})
+			elif bits.size() > 1 and bits[1] == "undo":
+				_draft_undo(bits[2] if bits.size() > 2 else chosen)
 		"step":                        # step: as «Кадр ▸» does
 			_set_paused(true)
 			_steps_wanted += 1

@@ -143,6 +143,7 @@ class Run:
 	var ease_time := 0.5              # seconds this phase's curves take (its time, or more: see HAND_SPEED)
 	var walking := false              # its phase lasts as long as the walk it started
 	var advance := 1.0                # (a walk) share of the way the body goes across; the rest is into the depth
+	var frozen := false               # held where it is (the master's «Править кадр»): its time does not go on
 
 
 class Chan:
@@ -404,7 +405,11 @@ func _look_now(r: Run, v: Variant) -> String:
 ## The drawing a hand shows for a "look": its own drawing of it if it has one, else the back of the hand.
 func _skin_of(hand: String, look: String) -> String:
 	var v: String = SKIN_OF.get(look, look)      # (a hand made in the master's «Кисть» goes by its own name)
-	return v if puppet.parts.has(hand) and (puppet.parts[hand] as Object).skins.has(v) else ""
+	var hp: Variant = puppet.parts.get(hand, null)
+	# (a 3D hand has every look as a pose of one model: one made after the hero was set up gets its place now)
+	if hp != null and hp.h3d != null and not hp.skins.has(v) and Puppet.HAND3D.LOOKS.has(v) and hp.skins.has(""):
+		hp.skins[v] = hp.skins[""]
+	return v if hp != null and (hp as Object).skins.has(v) else ""
 
 
 func reset_measures() -> void:
@@ -434,6 +439,11 @@ func play(action: Dictionary, params: Dictionary = {}) -> Run:
 	r.covers_face = bool(action.get("covers_face", false))
 	var side: String = prm.get("side", "right")
 	r.side = side
+	# hands made in the master and kept in the action itself ("hands": {name: a 3D hand's pose}): known by name
+	var own_hands: Variant = action.get("hands", null)
+	if own_hands is Dictionary:
+		for hn: String in own_hands:
+			Puppet.HAND3D.LOOKS[hn] = own_hands[hn]
 	# an action made for the profile, played by a hero that has none: its "front" phases if it has them (a simple
 	# pose that reads from the front: sitting on the floor with the legs out to the sides), else as it is
 	var phases: Array = action.get("phases", [])
@@ -987,7 +997,7 @@ func step() -> void:
 	steps += 1
 	t += DT
 	for r in runs:
-		if r.done:
+		if r.done or r.frozen:
 			continue
 		r.t += DT
 		if r.walking and _gait.is_empty():
