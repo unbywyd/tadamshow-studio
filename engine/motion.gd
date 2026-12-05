@@ -126,12 +126,49 @@ const PERCH := 0.7              # the highest a hero climbs onto a seat over its
 const BAND := 0.16               # ...and over this much more it bends back to what was asked
 
 
+## The order `n` steps play in with "repeats": [{ "from": 1, "to": 3, "times": 3 }] - steps 1..3 (counted from 0,
+## both ends in) three times over, then on. Sets that overlap one already taken are passed over.
+static func unrolled(n: int, repeats: Variant) -> Array:
+	var sets: Array = []
+	if repeats is Array:
+		for g: Variant in repeats:
+			if g is Dictionary:
+				var a := int(g.get("from", -1))
+				var b := int(g.get("to", -1))
+				var k := clampi(int(g.get("times", 1)), 1, 50)
+				if a >= 0 and b >= a and b < n and k > 1:
+					sets.append([a, b, k])
+	sets.sort_custom(func(x: Array, y: Array) -> bool: return x[0] < y[0])
+	var out: Array = []
+	var i := 0
+	for g: Array in sets:
+		if g[0] < i:
+			continue
+		while i < g[0]:
+			out.append(i)
+			i += 1
+		for _k in g[2]:
+			for j in range(g[0], g[1] + 1):
+				out.append(j)
+		i = g[1] + 1
+	while i < n:
+		out.append(i)
+		i += 1
+	return out
+
+
 class Run:
 	var id := ""
 	var spec: Dictionary
 	var phases: Array = []            # phases with the sides already resolved
+	var src: Array = []               # "repeats" unrolled: the action's own step each phase came from (else empty)
 	var owned: Array = []             # channels this run still has
 	var i := -1                       # current phase
+
+	## The action's own step the run is in (a set of steps repeated: the same step comes round again).
+	func step() -> int:
+		return int(src[i]) if i >= 0 and i < src.size() else i
+
 	var t := 0.0                      # seconds into it
 	var length := 0.0                 # how long it lasts (INF = until released)
 	var energy := 1.0
@@ -450,8 +487,11 @@ func play(action: Dictionary, params: Dictionary = {}) -> Run:
 	var phases: Array = action.get("phases", [])
 	if action.get("view", "") == "side" and view != "side" and action.has("front"):
 		phases = action["front"]
-	for ph: Dictionary in phases:
-		r.phases.append(_resolve(ph, side, prm))
+	var order := unrolled(phases.size(), action.get("repeats", null) if not (action.get("view", "") == "side" and view != "side" and action.has("front")) else null)
+	if order.size() != phases.size():
+		r.src = order
+	for pn: int in order:
+		r.phases.append(_resolve(phases[pn], side, prm))
 	for ph: Dictionary in r.phases:
 		for ch in CHANNELS:
 			if ph.has(ch) and not r.owned.has(ch):

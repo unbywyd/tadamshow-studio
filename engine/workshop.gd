@@ -105,6 +105,8 @@ var _locedit = null                   # the «Локация» mode (engine/loce
 var _wide := false                    # the location is wider than the stage (a ring): the camera is on in every mode
 var _loc_box: Control = null           # the locations' chooser, when it is open
 static var poses: Array = []        # [{pose, time, ease, hold}]
+var _step_seen := -1                # the step of the run the page was last told of
+static var pose_loops: Array = []   # sets of the poses played several times over: [{ from, to, times }], from 0
 static var pose_now: Dictionary = {}
 static var chosen := ""             # the action chosen last
 static var _cmd_seen := 0
@@ -772,6 +774,11 @@ func _process(delta: float) -> void:
 		_poll = 0.0
 		_watch_files()
 		_refresh_playing()
+		var run_now: Variant = _run_of(_main()) if tab == 0 else null   # (the step it is in: the strip shows it)
+		var step_now: int = run_now.step() if run_now != null else -1
+		if step_now != _step_seen:
+			_step_seen = step_now
+			_dirty_state = true
 		if _dirty_state:
 			_write_state()
 	_scripted()
@@ -2502,7 +2509,7 @@ func _frame_start() -> void:
 			continue
 		var lp := bool(r.phases[r.i].get("loop", false))
 		var mid: bool = r.t < (minf(r.ease_time, 4.0) if lp else r.length) - 2.0 * MotionScript.DT
-		heroes[a.id] = {"run": r.id, "phase": r.i, "side": r.side, "loop": lp, "mid": mid, "cap": _capture(a)}
+		heroes[a.id] = {"run": r.id, "phase": r.step(), "side": r.side, "loop": lp, "mid": mid, "cap": _capture(a)}
 		r.frozen = true
 	if heroes.is_empty():
 		_say("Действие уже кончилось: поставьте паузу, пока оно идёт.")
@@ -2920,6 +2927,8 @@ func _seek_reached() -> bool:
 			return false                         # (its lines wait for the hero to come to rest: not begun yet)
 		return _play_steps > 30                  # (its lines not issued yet, or it is over)
 	var n := int(_seek["phase"])
+	if not r.src.is_empty() and r.src.has(n):    # (a repeated set: the step the first time it comes)
+		n = r.src.find(n)
 	if r.i > n:
 		return true
 	if r.i < n or r.i >= r.phases.size():
@@ -2998,10 +3007,10 @@ static func _place_key(s: Dictionary) -> String:
 	return out
 
 
-## «Поза как у шага до него»: step n of the chosen action takes the pose of the step before it - every channel that
-## step speaks of (arms, head, body, legs); its own time, repeat, name stay, and so does its own SWING of a channel
-## (a repeat that strums goes on strumming, in the new place). What the step before says nothing of is left as it is.
-func _step_inherit(n: int) -> void:
+## «Копировать позу»: step n of the chosen action takes the pose of step `from` (-1: the one before it) - the pose
+## the puppet HAS on that step (what the steps up to it say: arms, head, body, legs); its own time, repeat, name
+## stay, and so does its own SWING of a channel (a repeat that strums goes on strumming, in the new place).
+func _step_inherit(n: int, from: int = -1) -> void:
 	var m := _main()
 	if chosen == "" or not actions().has(chosen) or m == null:
 		return
@@ -3009,38 +3018,99 @@ func _step_inherit(n: int) -> void:
 	var def: Dictionary = (drafts[did] if drafts.has(did) else actions()[did]).duplicate(true)
 	var pk := _def_phases_key(def, m)
 	var phases: Array = def.get(pk, [])
-	if n < 1 or n >= phases.size() or not (phases[n] is Dictionary and phases[n - 1] is Dictionary):
-		_say("У этого шага нет шага до него.")
+	if from < 0:
+		from = n - 1
+	if n < 0 or n >= phases.size() or from < 0 or from >= phases.size() or from == n or not (phases[n] is Dictionary and phases[from] is Dictionary):
+		_say("Такого шага нет.")
 		return
-	var prev: Dictionary = phases[n - 1]
+	var prev := {}
+	for i in from + 1:
+		if phases[i] is Dictionary:
+			var ph: Dictionary = (phases[i] as Dictionary).duplicate(true)
+			_split_arms(ph)
+			for k: String in ph:
+				if not k in ["time", "loop", "name", "ease", "say", "sound"]:
+					prev[k] = ph[k]
 	var out: Dictionary = (phases[n] as Dictionary).duplicate(true)
-	if prev.has("arms") != out.has("arms") and (prev.has("arms") or out.has("arms")):
-		prev = prev.duplicate(true)
-		for d2: Dictionary in [prev, out]:
-			if d2.has("arms"):
-				for ak: String in ["arm_l", "arm_r"]:
-					if not d2.has(ak):
-						d2[ak] = (d2["arms"] as Dictionary).duplicate(true) if d2["arms"] is Dictionary else d2["arms"]
-				d2.erase("arms")
+	_split_arms(out)
 	for k: String in prev:
-		if k in ["time", "loop", "name", "ease", "say", "sound"]:
-			continue
 		out[k] = _pose_with_swing(_still(prev[k]), out.get(k, null))
 	phases[n] = out
 	def[pk] = phases
+	_draft_put(did, def, n)
+	_log("frame", "«%s» шаг %d: поза как у шага %d" % [_title_of(def, did), n + 1, from + 1])
+	_publish_catalog()
+	_seek_to(n)
+	_say("Шаг %d: поза как у шага %d. Правьте её дальше." % [n + 1, from + 1])
+
+
+## "arms" (both the same) said apart: arm_l and arm_r.
+static func _split_arms(d: Dictionary) -> void:
+	if d.has("arms"):
+		for ak: String in ["arm_l", "arm_r"]:
+			if not d.has(ak):
+				d[ak] = (d["arms"] as Dictionary).duplicate(true) if d["arms"] is Dictionary else d["arms"]
+		d.erase("arms")
+
+
+## A changed action kept as a draft (till «Сохранить» or «Отменить»); `n`: the step that changed (-1: none of them).
+func _draft_put(did: String, def: Dictionary, n: int) -> void:
 	if not _draft_orig.has(did):
 		_draft_orig[did] = (actions()[did] as Dictionary).duplicate(true)
 	drafts[did] = def
 	actions()[did] = def
 	_draft_n[did] = int(_draft_n.get(did, 0)) + 1
 	var marks: Array = _draft_steps.get(did, [])
-	if not n in marks:
+	if n >= 0 and not n in marks:
 		marks.append(n)
 	_draft_steps[did] = marks
-	_log("frame", "«%s» шаг %d: поза как у шага %d" % [_title_of(def, did), n + 1, n])
+
+
+## «Повторять шаги a..b k раз» (counted from 0, both ends in; k < 2: the steps play once again) in a list of sets:
+## the sets the new one touches give way to it.
+static func repeats_set(list: Array, a: int, b: int, k: int, n: int) -> Array:
+	var out: Array = []
+	a = clampi(a, 0, n - 1)
+	b = clampi(b, a, n - 1)
+	for g: Variant in list:
+		if g is Dictionary and (int(g.get("to", -1)) < a or int(g.get("from", -1)) > b):
+			out.append(g)
+	if k > 1 and n > 0:
+		out.append({"from": a, "to": b, "times": mini(k, 50)})
+	out.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return int(x["from"]) < int(y["from"]))
+	return out
+
+
+## The sets for the page: steps counted from 1.
+static func _repeats_out(list: Variant) -> Array:
+	var out: Array = []
+	if list is Array:
+		for g: Variant in list:
+			if g is Dictionary:
+				out.append({"from": int(g.get("from", 0)) + 1, "to": int(g.get("to", 0)) + 1, "times": int(g.get("times", 1))})
+	return out
+
+
+## «Повторять шаги» of the chosen action (a draft, as a changed step is).
+func _action_repeat(a: int, b: int, k: int) -> void:
+	var m := _main()
+	if chosen == "" or not actions().has(chosen) or m == null:
+		return
+	var did := chosen
+	var def: Dictionary = (drafts[did] if drafts.has(did) else actions()[did]).duplicate(true)
+	var n: int = (def.get("phases", []) as Array).size()
+	if _def_phases_key(def, m) != "phases" or a < 0 or b < a or b >= n:
+		_say("Такие шаги не повторить.")
+		return
+	var sets := repeats_set(def.get("repeats", []), a, b, k, n)
+	if sets.is_empty():
+		def.erase("repeats")
+	else:
+		def["repeats"] = sets
+	_draft_put(did, def, -1)
+	_log("frame", "«%s»: шаги %d–%d %s" % [_title_of(def, did), a + 1, b + 1, ("повторяются %d раз" % k) if k > 1 else "играют один раз"])
 	_publish_catalog()
-	_seek_to(n)
-	_say("Шаг %d: поза как у шага %d. Правьте её дальше." % [n + 1, n])
+	_say("Шаги %d–%d: %s." % [a + 1, b + 1, ("по %d раз" % k) if k > 1 else "один раз"])
 
 
 ## A channel's value with nothing swinging in it: every swing ({ base, amp, rate }) is its middle, a swing about a
@@ -3139,6 +3209,8 @@ func _frame_state(st: Dictionary) -> void:
 					holds = holds or ph.get(hk, null) is Dictionary
 				steps.append({"name": str(ph.get("name", "")), "loop": bool(ph.get("loop", false)), "time": float(ph.get("time", 0.5)), "holds": holds})
 	st["steps"] = steps
+	st["repeats"] = _repeats_out((actions()[chosen] as Dictionary).get("repeats", []) if chosen != "" and actions().has(chosen) else [])
+	st["loops"] = _repeats_out(pose_loops)
 	st["walks"] = _is_walk(chosen)
 	if m != null:                                # (where the feet stand: a walk is checked by it)
 		var fl: Vector2 = m.motion.foot_home.get("foot_l", Vector2.ZERO)
@@ -3146,7 +3218,7 @@ func _frame_state(st: Dictionary) -> void:
 		st["feet"] = {"l": [snappedf(fl.x, 0.1), snappedf(fl.y, 0.1)], "r": [snappedf(fr.x, 0.1), snappedf(fr.y, 0.1)],
 			"body": snappedf(m.puppet.body_position().x, 0.1), "swing": str(m.motion._gait.get("swing", "")), "leg": snappedf(m.leg, 0.1)}
 	var r: Variant = _run_of(m) if tab == 0 else null
-	st["step_now"] = r.i if r != null and r.i < r.phases.size() else (int(st["frame"]["phase"]) if st["frame"] != null else (_held_step() if tab == 0 else -1))
+	st["step_now"] = r.step() if r != null and r.i < r.phases.size() else (int(st["frame"]["phase"]) if st["frame"] != null else (_held_step() if tab == 0 else -1))
 	var dr := {}
 	for id: String in drafts:
 		dr[id] = {"n": int(_draft_n.get(id, 0)), "saved": int(_draft_saved.get(id, -1)) == int(_draft_n.get(id, 0)), "title": _title_of(drafts[id], id),
@@ -3917,25 +3989,40 @@ func _delete_pose(i: int) -> void:
 	_log("pose", "удалена поза %d" % (i + 1))
 	poses.remove_at(i)
 	_sel = -1 if _sel == i else (_sel - 1 if _sel > i else _sel)
+	var kept: Array = []                         # (the sets of steps repeated: the step is gone from its set)
+	for g: Dictionary in pose_loops:
+		var ga := int(g["from"]) - (1 if i < int(g["from"]) else 0)
+		var gb := int(g["to"]) - (1 if i <= int(g["to"]) else 0)
+		if gb >= ga:
+			kept.append({"from": ga, "to": gb, "times": int(g["times"])})
+	pose_loops = kept
 	_fill_poses()
 	_save_poses()
 
 
 ## The pose list as an action (the same as `tadam action from-poses`): a phase a pose, only what changed from the
 ## pose before, then back to rest.
-static func poses_action(list: Array, id: String, title: String, base: Dictionary) -> Dictionary:
+static func poses_action(list: Array, id: String, title: String, base: Dictionary, loops: Array = []) -> Dictionary:
 	var phases: Array = []
 	var prev: Dictionary = base
 	var used := {}
-	for p: Dictionary in list:
+	var sets := MotionScript.unrolled(list.size(), loops).size() != list.size()
+	var round := {}                              # (the first step of a set: its last one)
+	if sets:
+		for g: Variant in loops:
+			if g is Dictionary and int(g.get("times", 1)) > 1 and int(g.get("to", -1)) < list.size() and int(g.get("from", -1)) >= 0:
+				round[int(g["from"])] = int(g["to"])
+	for pi in list.size():
+		var p: Dictionary = list[pi]
 		var pose: Dictionary = p["pose"]
 		var ph := {"time": float(p.get("time", 0.5))}
 		if str(p.get("ease", "inout")) != "inout":
 			ph["ease"] = str(p["ease"])
 		if p.get("hold", false):
 			ph["loop"] = true
+		var last: Dictionary = (list[round[pi]] as Dictionary)["pose"] if round.has(pi) else prev
 		for ch: String in ["legs", "body", "head", "arm_l", "arm_r"]:
-			if pose.has(ch) and JSON.stringify(pose[ch]) != JSON.stringify(prev.get(ch, null)):
+			if pose.has(ch) and (JSON.stringify(pose[ch]) != JSON.stringify(prev.get(ch, null)) or JSON.stringify(pose[ch]) != JSON.stringify(last.get(ch, null))):
 				ph[ch] = pose[ch]
 				used[ch] = true
 		phases.append(ph)
@@ -3944,19 +4031,22 @@ static func poses_action(list: Array, id: String, title: String, base: Dictionar
 	for ch: String in used:
 		back[ch] = "rest"
 	phases.append(back)
-	return {"id": id, "title": title, "group": "gesture", "params": {"side": "right"}, "phases": phases}
+	var act := {"id": id, "title": title, "group": "gesture", "params": {"side": "right"}, "phases": phases}
+	if sets:
+		act["repeats"] = loops.duplicate(true)
+	return act
 
 
 func _play_poses() -> void:
 	if poses.is_empty():
 		_say("Сначала запомните хотя бы одну позу.")
 		return
-	var act := poses_action(poses, "_poses", "позы", rest_pose())
+	var act := poses_action(poses, "_poses", "позы", rest_pose(), pose_loops)
 	actions()["_poses"] = act
 	if row == "pair":                            # each its own half (both as they stand: no mirroring here)
 		_pair_store()
 		for k in 2:
-			var half := poses_action(_half_list(k), "_poses", "позы", rest_pose(_pair_actor(k)))
+			var half := poses_action(_half_list(k), "_poses", "позы", rest_pose(_pair_actor(k)), pose_loops)
 			if _pair_actor(k) != null:
 				_pair_actor(k).motion.play_clean(half, {"side": "right", "duration": 1.5})
 		_say("Движение пары из %d поз." % poses.size())
@@ -3989,7 +4079,7 @@ func _save_action() -> void:
 	if row == "pair":
 		_save_pair(id, title, dir, core)
 		return
-	var act := poses_action(poses, id, title if title != "" else id, rest_pose())
+	var act := poses_action(poses, id, title if title != "" else id, rest_pose(), pose_loops)
 	if bool(cfg.get("propose", false)):
 		_log("save", "движение «%s» из %d поз отправлено на проверку" % [id, poses.size()])
 		_emit("saved", {"kind": "action", "id": id, "proposed": true, "files": {"actions/%s.json" % id: act}})
@@ -3998,10 +4088,14 @@ func _save_action() -> void:
 	if FileAccess.file_exists(path):
 		var old: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 		if old is Dictionary:                    # (its passport stays: group, params, author ...)
+			var act_new := act.duplicate(true)
 			for k: String in old:
 				if not act.has(k) or k in ["group", "params", "title"] and title == "":
 					act[k] = old[k]
-			act["phases"] = poses_action(poses, id, "", rest_pose())["phases"]
+			act["phases"] = act_new["phases"]
+			act.erase("repeats")
+			if act_new.has("repeats"):
+				act["repeats"] = act_new["repeats"]
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	f.store_string(JSON.stringify(act, " ", false) + "\n")
 	f.close()
@@ -4030,7 +4124,7 @@ func _save_pair(id: String, title: String, dir: String, core: bool) -> void:
 	var dx: float = absf(b.motion._rest_body.x - a.motion._rest_body.x)
 	var gap: float = snappedf(clampf((dx - _half_width(a) - _half_width(b)) / maxf(0.5 * (a.arm + b.arm), 1.0), -0.5, 3.0), 0.01)
 	var name: String = title if title != "" else id
-	var lead := poses_action(_half_list(0), id, name, rest_pose(a))
+	var lead := poses_action(_half_list(0), id, name, rest_pose(a), pose_loops)
 	lead["group"] = "two"
 	lead["pair"] = {"gap": gap, "view": "front", "partner": id_b, "over": pair_front == 0}
 	if absf(float(pair_depth[0]) - float(pair_depth[1])) > 0.005:
@@ -4038,7 +4132,7 @@ func _save_pair(id: String, title: String, dir: String, core: bool) -> void:
 	var half_b: Array = _half_list(1)
 	for e: Dictionary in half_b:
 		e["pose"] = mirror_pose(e["pose"])
-	var other := poses_action(half_b, id_b, name + " (второй в паре)", mirror_pose(rest_pose(b)))
+	var other := poses_action(half_b, id_b, name + " (второй в паре)", mirror_pose(rest_pose(b)), pose_loops)
 	other["group"] = "two"
 	other["partner_only"] = true
 	if bool(cfg.get("propose", false)):
@@ -4543,6 +4637,7 @@ func _load_poses() -> void:
 	var d: Variant = JSON.parse_string(FileAccess.get_file_as_string(dir.path_join("poses.json")))
 	if d is Dictionary and d.get("poses", null) is Array:
 		poses = d["poses"]
+		pose_loops = d["loops"] if d.get("loops", null) is Array else []
 	if FileAccess.file_exists(dir.path_join("cmd.json")):
 		var c: Variant = JSON.parse_string(FileAccess.get_file_as_string(dir.path_join("cmd.json")))
 		_cmd_seen = int(c.get("n", 0)) if c is Dictionary else 0
@@ -4554,7 +4649,7 @@ func _save_poses() -> void:
 		return
 	DirAccess.make_dir_recursive_absolute(dir)
 	var f := FileAccess.open(dir.path_join("poses.json"), FileAccess.WRITE)
-	f.store_string(JSON.stringify({"hero": hero_id, "side": "right", "rest": rest_pose(), "poses": poses}, " ", false) + "\n")
+	f.store_string(JSON.stringify({"hero": hero_id, "side": "right", "rest": rest_pose(), "poses": poses, "loops": pose_loops}, " ", false) + "\n")
 	f.close()
 	_dirty_state = true
 
@@ -5038,6 +5133,19 @@ func run(line: String) -> void:
 						_delete_pose(ci)
 					"select":
 						_select_pose(ci)
+					"copy":                    # card:<n>:copy:<from>: step n takes the pose of step <from>; its own time and way stay
+						var cf := int(bits[3]) - 1 if bits.size() > 3 else -1
+						if cf >= 0 and cf < poses.size() and cf != ci:
+							poses[ci]["pose"] = (poses[cf]["pose"] as Dictionary).duplicate(true)
+							poses[ci].erase("partner")
+							if poses[cf].get("partner", null) is Dictionary:
+								poses[ci]["partner"] = (poses[cf]["partner"] as Dictionary).duplicate(true)
+							_log("pose", "поза %d: как поза %d" % [ci + 1, cf + 1])
+							_select_pose(ci)
+					"dup":                     # card:<n>:dup: the same step once more, at the end
+						poses.append((poses[ci] as Dictionary).duplicate(true))
+						_log("pose", "поза %d: ещё раз в конце (поза %d)" % [ci + 1, poses.size()])
+						_select_pose(poses.size() - 1)
 					"replace":                 # as «Заменить позу N на то, как стоит герой сейчас» does
 						if row == "pair":
 							_pair_store()
@@ -5051,6 +5159,7 @@ func run(line: String) -> void:
 				_save_poses()
 		"clear":                       # clear: as «Очистить» does (the pose cards)
 			poses.clear()
+			pose_loops = []
 			_sel = -1
 			_fill_poses()
 			_save_poses()
@@ -5116,8 +5225,21 @@ func run(line: String) -> void:
 					_frame_replay(true)
 			else:
 				_frame_start()
-		"inherit":                     # inherit:<n>: step n (from 0) of the chosen action takes the pose of the step before it
-			_step_inherit(int(bits[1]) if bits.size() > 1 else 0)
+		"inherit":                     # inherit:<n>[:<from>]: step n (from 0) of the chosen action takes the pose of step <from> (none: the one before it)
+			_step_inherit(int(bits[1]) if bits.size() > 1 else 0, int(bits[2]) if bits.size() > 2 else -1)
+		"repeat":                      # repeat:<from>:<to>:<times>: steps from..to (from 1) play <times> times over (0 | 1: once again). A new movement: its cards; else the chosen action
+			if bits.size() > 3:
+				var ra := int(bits[1]) - 1
+				var rb := int(bits[2]) - 1
+				var rk := int(bits[3])
+				if tab == 1:
+					if ra >= 0 and rb >= ra and rb < poses.size():
+						pose_loops = repeats_set(pose_loops, ra, rb, rk, poses.size())
+						_log("pose", "шаги %d–%d: %s" % [ra + 1, rb + 1, ("повторять %d раз" % rk) if rk > 1 else "один раз"])
+						_fill_poses()
+						_save_poses()
+				else:
+					_action_repeat(ra, rb, rk)
 		"seek":                        # seek:<n>: the chosen action from its start to the end of its step n (from 0), held
 			_seek_to(int(bits[1]))
 		"draft":                       # draft:save: the edited actions saved (as «Сохранить» does); draft:undo[:<id>]
@@ -5154,7 +5276,7 @@ func run(line: String) -> void:
 			_play_poses()
 		"runs":                        # runs: each hero's runs, printed (a check)
 			for h: Actor in actors.values():
-				print("RUNS %s %s" % [h.id, ",".join(h.motion.runs.map(func(r) -> String: return "%s%s" % [r.id, "(done)" if r.done else ""]))])
+				print("RUNS %s %s" % [h.id, ",".join(h.motion.runs.map(func(r) -> String: return "%s%s[%d/%d %s len=%.2f]" % [r.id, "(done)" if r.done else "", r.i, r.phases.size(), str(r.src), r.length]))])
 		"state":
 			_write_state()
 		"sizes":                       # sizes: the panel against the window, printed (a check of the layout)
