@@ -67,7 +67,16 @@
     "elbow": "out",
     "hand_front": true
    },
-   "head": 6
+   "head": -20,
+   "body": {
+    "lean": -5
+   },
+   "legs": {
+    "hip_l": 4,
+    "hip_r": 0,
+    "knee_l": -13,
+    "knee_r": 0
+   }
   },
   {
    "time": 3,
@@ -106,7 +115,7 @@
     "hand_front": true
    },
    "head": {
-    "base": 6,
+    "base": 18,
     "amp": 3,
     "rate": 1
    },
@@ -121,10 +130,32 @@
   {
    "name": "return",
    "time": 0.45,
-   "arm_l": "rest",
-   "arm_r": "rest",
-   "head": "rest",
-   "legs": "rest"
+   "arm_l": {
+    "at": {
+     "to": "$item",
+     "on": "left",
+     "dx": 0.36,
+     "dy": -0.46
+    },
+    "contact": true,
+    "elbow": "out",
+    "hand_front": true
+   },
+   "arm_r": {
+    "at": {
+     "to": "$item",
+     "on": "right",
+     "dx": 0.36,
+     "dy": -0.46
+    },
+    "contact": true,
+    "elbow": "out",
+    "hand_front": true
+   },
+   "head": 18,
+   "legs": {
+    "drop": 0.01
+   }
   }
  ]
 }

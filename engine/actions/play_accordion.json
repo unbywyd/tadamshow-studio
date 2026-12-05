@@ -40,7 +40,16 @@
     "contact": true,
     "elbow": "out"
    },
-   "head": 5
+   "head": -20,
+   "body": {
+    "lean": -5
+   },
+   "legs": {
+    "hip_l": 4,
+    "hip_r": 0,
+    "knee_l": -13,
+    "knee_r": 0
+   }
   },
   {
    "time": 3.0,
@@ -69,7 +78,7 @@
     }
    },
    "head": {
-    "base": 0,
+    "base": 18,
     "amp": 7,
     "rate": 0.5
    },
@@ -95,9 +104,11 @@
     "contact": true,
     "elbow": "out"
    },
-   "head": "rest",
+   "head": 18,
    "body": "rest",
-   "legs": "rest"
+   "legs": {
+    "drop": 0.01
+   }
   }
  ]
 }

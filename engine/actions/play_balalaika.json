@@ -35,18 +35,26 @@
     "raise": 52,
     "elbow": -99,
     "wrist": 80,
-    "contact": true
+    "contact": true,
+    "look": "relaxed"
    },
    "arm_r": {
-    "at": {
-     "to": "$item",
-     "on": "fret"
-    },
     "contact": true,
-    "elbow": "down",
-    "look": "fret"
+    "raise": -7,
+    "elbow": 110,
+    "shoulder": 0.1,
+    "look": "play_balalaika_hand1"
    },
-   "head": -4
+   "head": -20,
+   "body": {
+    "lean": -5
+   },
+   "legs": {
+    "hip_l": 4,
+    "hip_r": 0,
+    "knee_l": -13,
+    "knee_r": 0
+   }
   },
   {
    "time": 3,
@@ -79,21 +87,22 @@
     "contact": true
    },
    "arm_r": {
-    "at": {
-     "to": "$item",
-     "on": "fret",
-     "amp": [
-      0.04,
-      -0.03
-     ],
+    "contact": true,
+    "raise": {
+     "base": -7,
+     "amp": 4,
      "rate": 0.5
     },
-    "contact": true,
-    "elbow": "down",
-    "look": "fret"
+    "elbow": {
+     "base": 110,
+     "amp": -3,
+     "rate": 0.5
+    },
+    "shoulder": 0.1,
+    "look": "play_balalaika_hand1"
    },
    "head": {
-    "base": -4,
+    "base": 18,
     "amp": 4,
     "rate": 1.6
    },
@@ -113,19 +122,53 @@
     "elbow": -99,
     "wrist": 80,
     "contact": true,
-    "look": "fist"
+    "look": "relaxed"
    },
    "arm_r": {
-    "at": {
-     "to": "$item",
-     "on": "fret"
-    },
     "contact": true,
-    "elbow": "down",
-    "look": "fret"
+    "raise": -7,
+    "elbow": 110,
+    "shoulder": 0.1,
+    "look": "play_balalaika_hand1"
    },
-   "head": "rest",
-   "legs": "rest"
+   "head": 18,
+   "legs": {
+    "drop": 0.01
+   }
   }
- ]
+ ],
+ "hands": {
+  "play_balalaika_hand1": {
+   "free": true,
+   "index": [
+    44,
+    22,
+    0
+   ],
+   "middle": [
+    25,
+    72,
+    0
+   ],
+   "pinky": [
+    -1,
+    93,
+    -5
+   ],
+   "pitch": -47,
+   "ring": [
+    19,
+    53,
+    -1
+   ],
+   "roll": -4,
+   "thumb": [
+    90,
+    90,
+    90
+   ],
+   "together": -0.8,
+   "turn": 121
+  }
+ }
 }

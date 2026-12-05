@@ -44,7 +44,16 @@
     "elbow": "out",
     "hand_front": true
    },
-   "head": -3
+   "head": -12,
+   "body": {
+    "lean": -5
+   },
+   "legs": {
+    "hip_l": 4,
+    "hip_r": 0,
+    "knee_l": -13,
+    "knee_r": 0
+   }
   },
   {
    "time": 3,
@@ -81,7 +90,7 @@
     "hand_front": true
    },
    "head": {
-    "base": -3,
+    "base": 10,
     "amp": 6,
     "rate": 0.5
    },
