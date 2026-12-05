@@ -199,6 +199,7 @@ var _still: Dictionary = {}         # hand -> steps its place has not moved
 var _gait: Dictionary = {}          # a walk under way (see _walk_step)
 var _home_off: Dictionary = {}      # foot -> where it stands across from the body (x, px), for the last step of a walk
 var _walk_w := 0.0                  # 0..1, how much the arms swing with a walk
+var _arm_top := "arm_r"             # the arm lying over the other one where they cross (none said "front")
 var _walk_u := 0.0
 var _walk_side := "foot_r"
 var _run_fist: Dictionary = {}     # hand -> closed for running
@@ -1489,12 +1490,14 @@ func _apply() -> void:
 		var th: Variant = p.parts.get("thigh_" + sd, null)
 		if th != null:
 			th.node.z_index = 5 if lf == sd else 0
+	var over_arm := _arm_over(p)
 	for ch in ["arm_l", "arm_r"]:
 		var c: Chan = chans[ch]
 		var h: String = "hand_" + ch.right(1)
 		var s := _sign(ch)
-		# an arm said "front" is drawn over the other arm (both are on one layer as drawn)
-		var lift_z: int = 8 if c.owner != null and bool(c.now.get("front", false)) else 0
+		# an arm said "front" is drawn over the other arm (both are on one layer as drawn); none said: the arm that
+		# reaches across lies over the other one, WHOLE (its hand with it)
+		var lift_z: int = 8 if c.owner != null and bool(c.now.get("front", false)) else (4 if ch == over_arm else 0)
 		var arm_chain: Variant = p.chains[h]
 		# "behind": "body": the whole arm from the shoulder behind its own body (a hand behind the back); its rivets
 		# and glove go with it ("partner": stage.gd moves it under the other hero)
@@ -2158,6 +2161,36 @@ func _shoulder_at(ch: String, body: Vector2) -> Vector2:
 
 ## Which way is "outward" for this arm or leg, on the screen: its own side seen from the front or the back; in
 ## profile both arms and legs reach FORWARD, the way the hero faces.
+## Two arms are on one layer as drawn, so taken part by part they interleave: a hand (under its own sleeve) went
+## under the OTHER arm's sleeve while its own sleeve lay over that arm (the owner, 05.12: «баг с рукавом»). An arm is
+## one thing: where they cross, the arm reaching further across the body lies over the other one, whole. "" when an
+## action says it itself ("front", "behind") or the arms are apart (nothing to order: the layers stay as drawn).
+func _arm_over(p: Variant) -> String:
+	for ch: String in ["arm_l", "arm_r"]:
+		var c: Chan = chans[ch]
+		if c.owner != null and (bool(c.now.get("front", false)) or str(c.now.get("behind", "")) != ""):
+			return ""
+	var cl: Variant = p.chains.get("hand_l", null)
+	var cr: Variant = p.chains.get("hand_r", null)
+	if cl == null or cr == null:
+		return ""
+	var sl: Vector2 = cl.a.node.global_position
+	var sr: Vector2 = cr.a.node.global_position
+	var mid: float = 0.5 * (sl.x + sr.x)
+	var half: float = maxf(absf(sl.x - sr.x) * 0.5, 1.0)
+	# how far each wrist is past the middle of the body, to the other arm's side (in half shoulder widths: -1 = it
+	# hangs under its own shoulder, 0 = on the middle, 1 = under the other shoulder)
+	var across_l: float = (cl.end.node.global_position.x - mid) * signf(mid - sl.x) / half
+	var across_r: float = (cr.end.node.global_position.x - mid) * signf(mid - sr.x) / half
+	if maxf(across_l, across_r) < -0.45:
+		return ""
+	if across_l > across_r + 0.15:               # (kept until the other one reaches clearly further: no flicker)
+		_arm_top = "arm_l"
+	elif across_r > across_l + 0.15:
+		_arm_top = "arm_r"
+	return _arm_top
+
+
 func _sign(ch: String) -> float:
 	if view == "side":
 		return facing
