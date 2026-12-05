@@ -105,6 +105,13 @@ func setup(specs: Array, world_size: Vector2, pieces: Dictionary, back: CanvasLa
 		warnings.append("life: %d living elements, a scene wants 3 or more (docs/framework-tz.md 6.2)" % elements.size())
 
 
+## A piece taken away (the workshop's «Локация» mode): what lives ON it (a lamp's glow) goes out with it.
+func piece_gone(pc: Dictionary) -> void:
+	for e: Dictionary in elements:
+		if e.get("on") != null and is_same(e["on"], pc) and e.get("node") != null:
+			(e["node"] as CanvasItem).visible = false
+
+
 ## One step: everything is a function of the step number.
 func step(n: int) -> void:
 	var t: float = n * DT

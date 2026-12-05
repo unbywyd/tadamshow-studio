@@ -7,6 +7,10 @@ extends RefCounted
 ##   (behind or in front of the heroes);
 ##   «Сохранить локацию» writes the pieces' places, sizes and depths into the set's set.json (set.json.bak keeps
 ##   the one before); `state.json` says what is chosen (Claude reads it).
+## The owner, 05.12 (the page's «Локации»): a thing of the WHOLE rubric (a piece of any of its places, a hand prop) is
+## put in where it is dropped (`add`), the same one any number of times; a piece is taken away (`remove`); the chosen
+## one has four corners to size it by; the empty stage dragged walks the camera along the place; a piece dragged down
+## the floor comes nearer (its depth goes with it).
 ## The edits live in the workshop's static `loc_edits` until saved, so a reload of the scene keeps them.
 
 const STRIP_W := 700.0
@@ -20,6 +24,12 @@ var _info: Label
 var _outline: Node2D
 var _drag := ""                         # the piece being dragged
 var _drag_off := Vector2.ZERO           # (the pointer's offset from the piece's corner, in its own layer's px)
+var _drag_y0 := 0.0                     # (where its top was when taken: its depth goes down the floor with it)
+var _size := {}                         # a corner of the chosen piece being dragged: {pid, anchor, corner, rect, scale, spos, hpos}
+var _pan := false                       # the empty stage being dragged: the camera walks
+var _pan_m0 := Vector2.ZERO
+var _pan_x0 := 0.0
+const HANDLE := 26.0                    # a corner takes the pointer this near (picture px)
 var _round := 0.0                       # «Полный круг»: seconds left
 var _strip_drag := false
 var _strip_base: Image                   # the location's base picture, small: the strip is drawn from it and the pieces
@@ -182,7 +192,7 @@ func _strip_input(e: InputEvent) -> void:
 
 ## The strip: the base picture with the backdrops and every piece where it stands now (moved ones too).
 func _draw_strip() -> void:
-	if _strip == null or _strip_base == null:
+	if _strip == null or _strip_base == null or ws.no_panel:
 		return
 	var img: Image = _strip_base.duplicate()
 	var S := Vector2(img.get_width(), img.get_height())
@@ -190,8 +200,8 @@ func _draw_strip() -> void:
 	var all: Array = []
 	for b: Dictionary in sc.get("backdrops", []):
 		all.append(b)
-	for p: Dictionary in sc.get("pieces", []):
-		all.append(_def(str(p.get("id", ""))) if p.has("id") else p)
+	for p: Dictionary in ws.pieces_now(str(loc["id"]), sc.get("pieces", [])):
+		all.append(p)
 	for p: Dictionary in all:
 		var r: Array = p.get("rect", [])
 		if r.size() < 4 or str(p.get("image", "")) == "":
@@ -250,8 +260,9 @@ func _remember(pid: String, base_share: float = -1.0) -> void:
 
 func choose(pid: String, go: bool) -> void:
 	ws.loc_sel = pid
-	for b in _list.get_children():
-		(b as Button).set_pressed_no_signal((b as Button).text == pid)
+	if _list != null:
+		for b in _list.get_children():
+			(b as Button).set_pressed_no_signal((b as Button).text == pid)
 	if go and ws._piece_nodes.has(pid):
 		var r: Rect2 = ws._piece_nodes[pid]["rect"]
 		ws.loc_view["x"] = r.get_center().x / ws.world.x
@@ -288,30 +299,285 @@ func _pick(m: Vector2) -> String:
 func mouse(e: InputEvent, m: Vector2) -> bool:
 	if e is InputEventMouseButton:
 		var b := e as InputEventMouseButton
+		ws._dirty_state = true                    # (a press, a release: the page hears what is held and where the piece stands now)
 		if b.button_index == MOUSE_BUTTON_LEFT:
 			if b.pressed:
+				var hi := _handle_at(m)
+				if hi >= 0:                              # a corner of the chosen piece: its size
+					var hn: Dictionary = ws._piece_nodes[ws.loc_sel]
+					var hr: Rect2 = hn["rect"]
+					var cw: Array = [hr.position, Vector2(hr.end.x, hr.position.y), hr.end, Vector2(hr.position.x, hr.end.y)]
+					_size = {"pid": ws.loc_sel, "anchor": cw[(hi + 2) % 4], "corner": cw[hi], "rect": hr,
+						"scale": (hn["sprite"] as Sprite2D).scale, "spos": (hn["sprite"] as Sprite2D).position, "hpos": (hn["holder"] as Node2D).position}
+					return true
 				var pid := _pick(m)
-				if pid == "":
-					return false
+				if pid == "":                            # the empty stage: the camera walks with the pointer
+					_pan = true
+					_pan_m0 = m
+					_pan_x0 = float(ws.loc_view["x"])
+					_round = 0.0
+					return true
 				choose(pid, false)
 				var pn: Dictionary = ws._piece_nodes[pid]
 				_drag = pid
 				_drag_off = ((pn["layer"] as CanvasLayer).transform.affine_inverse() * m) - (pn["rect"] as Rect2).position
+				_drag_y0 = (pn["rect"] as Rect2).position.y
+				return true
+			if not _size.is_empty():
+				var sid: String = _size["pid"]
+				if ws._piece_nodes.has(sid):
+					# (its depth goes with its foot: sized from a top corner it stands where it stood)
+					var d0: Dictionary = _def(sid)
+					var r0: Array = d0.get("rect", [0, 0, 0, 0])
+					var grown: float = ((ws._piece_nodes[sid]["rect"] as Rect2).end.y - (_size["rect"] as Rect2).end.y) / ws.world.y
+					_remember(sid, clampf(float(d0.get("base", float(r0[1]) + float(r0[3]))) + grown, 0.3, 1.2))
+				_size = {}
+				return true
+			if _pan:
+				_pan = false
+				if m.distance_to(_pan_m0) < 5.0:         # (a press on nothing: nothing is chosen)
+					choose("", false)
 				return true
 			if _drag != "":
-				_remember(_drag)
+				_drop(_drag)
 				_drag = ""
 				return true
-		elif b.pressed and b.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] and ws.loc_sel != "":
-			if _pick(m) == ws.loc_sel:
+		elif b.pressed and b.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			if ws.loc_sel != "" and _pick(m) == ws.loc_sel:
 				_scale(1.05 if b.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.05)
 				return true
-	elif e is InputEventMouseMotion and _drag != "":
-		var pn: Dictionary = ws._piece_nodes[_drag]
-		var p: Vector2 = (pn["layer"] as CanvasLayer).transform.affine_inverse() * m
-		_move_to(_drag, p - _drag_off)
-		return true
+			# (the wheel over the place: a step along it)
+			_round = 0.0
+			ws.loc_view["x"] = float(ws.loc_view["x"]) + (-1.0 if b.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0) * 90.0 / (ws.camera.zoom * ws.world.x)
+			_aim(0.15)
+			return true
+	elif e is InputEventMouseMotion:
+		if not _size.is_empty() and ws._piece_nodes.has(_size["pid"]):
+			var sn: Dictionary = ws._piece_nodes[_size["pid"]]
+			var sp: Vector2 = (sn["layer"] as CanvasLayer).transform.affine_inverse() * m
+			var way: Vector2 = (_size["corner"] as Vector2) - (_size["anchor"] as Vector2)
+			var r0s: Rect2 = _size["rect"]
+			var f: float = (sp - (_size["anchor"] as Vector2)).dot(way) / maxf(way.length_squared(), 1.0)
+			_size_to(clampf(f, 20.0 / maxf(r0s.size.y, 1.0), 1.4 * ws.world.y / maxf(r0s.size.y, 1.0)))
+			return true
+		if _pan:
+			ws.loc_view["x"] = _pan_x0 - (m.x - _pan_m0.x) / (ws.camera.zoom * ws.world.x)
+			_aim(0.0)
+			return true
+		if _drag != "":
+			var pn: Dictionary = ws._piece_nodes[_drag]
+			var p: Vector2 = (pn["layer"] as CanvasLayer).transform.affine_inverse() * m
+			_move_to(_drag, p - _drag_off)
+			return true
 	return false
+
+
+## Something of the stage is held by the pointer (it is followed off the picture too).
+func busy() -> bool:
+	return _drag != "" or not _size.is_empty() or _pan
+
+
+## A piece let go where it was dragged: down the floor it comes nearer, up it goes further (its depth goes with it).
+func _drop(pid: String) -> void:
+	if not ws._piece_nodes.has(pid):
+		return
+	var pn: Dictionary = ws._piece_nodes[pid]
+	var r: Rect2 = pn["rect"]
+	if ws.wrap:                                    # (a ring: its place counted round once)
+		var cx: float = fposmod(r.get_center().x, ws.world.x)
+		if absf(cx - r.get_center().x) > 0.5:
+			_move_to(pid, Vector2(cx - r.size.x * 0.5, r.position.y))
+			r = pn["rect"]
+	var d: Dictionary = _def(pid)
+	var dr: Array = d.get("rect", [0, 0, 0, 0])
+	var dy: float = (r.position.y - _drag_y0) / ws.world.y
+	if absf(dy) < 0.0005 or bool(d.get("front", false)):
+		_remember(pid)
+	else:
+		_remember(pid, clampf(float(d.get("base", float(dr[1]) + float(dr[3]))) + dy, 0.3, 1.2))
+
+
+## The corners of a piece on the picture (px), from its top left round by the clock.
+func _corners(pid: String) -> PackedVector2Array:
+	var pn: Dictionary = ws._piece_nodes[pid]
+	var t: Transform2D = (pn["layer"] as CanvasLayer).transform
+	var r: Rect2 = pn["rect"]
+	return PackedVector2Array([t * r.position, t * Vector2(r.end.x, r.position.y), t * r.end, t * Vector2(r.position.x, r.end.y)])
+
+
+## The corner of the chosen piece under the pointer (-1: none).
+func _handle_at(m: Vector2) -> int:
+	var pid: String = ws.loc_sel
+	if pid == "" or not ws._piece_nodes.has(pid):
+		return -1
+	var cs := _corners(pid)
+	var best := -1
+	var near := HANDLE
+	for i in 4:
+		if cs[i].distance_to(m) <= near:
+			near = cs[i].distance_to(m)
+			best = i
+	return best
+
+
+## The piece whose corner is held, `f` times the size it had when taken: the opposite corner stays.
+func _size_to(f: float) -> void:
+	var pn: Dictionary = ws._piece_nodes[_size["pid"]]
+	var r0: Rect2 = _size["rect"]
+	var anchor: Vector2 = _size["anchor"]
+	var nr := Rect2(anchor + (r0.position - anchor) * f, r0.size * f)
+	var s: Sprite2D = pn["sprite"]
+	s.scale = (_size["scale"] as Vector2) * f
+	s.position = (_size["spos"] as Vector2) * f
+	(pn["holder"] as Node2D).position = nr.position + ((_size["hpos"] as Vector2) - r0.position) * f
+	pn["rect"] = nr
+	(pn["pc"] as Dictionary)["x"] = nr.get_center().x
+	ws._dirty_state = true
+
+
+## The chosen piece on the picture, in shares of it ([] none): the page's buttons stand by it.
+func box_of(pid: String, pic: Vector2) -> Array:
+	if pid == "" or not ws._piece_nodes.has(pid):
+		return []
+	var cs := _corners(pid)
+	var lo := cs[0]
+	var hi := cs[0]
+	for c: Vector2 in cs:
+		lo = lo.min(c)
+		hi = hi.max(c)
+	return [snappedf(lo.x / pic.x, 0.0001), snappedf(lo.y / pic.y, 0.0001), snappedf((hi.x - lo.x) / pic.x, 0.0001), snappedf((hi.y - lo.y) / pic.y, 0.0001)]
+
+
+## A piece's picture as a file from the world's root ("sets/barn/hay.png", "media/props/key.png").
+func file_of(pid: String) -> String:
+	var img: String = str(_def(pid).get("image", ""))
+	if img == "":
+		return ""
+	if img.begins_with(_root() + "/"):             # (the workshop holds a place's pictures by their whole paths)
+		return img.trim_prefix(_root() + "/")
+	var parts: Array = Array(str(loc.get("dir", "")).split("/"))
+	for seg: String in img.split("/"):
+		if seg == "..":
+			parts.pop_back()
+		elif seg != "." and seg != "":
+			parts.append(seg)
+	return "/".join(parts).trim_prefix(_root() + "/")
+
+
+func _root() -> String:
+	return str(loc.get("dir", "")).get_base_dir().get_base_dir()
+
+
+# ----------------------------------------------------------------------------- putting in, taking away
+
+## A name for one more piece of that picture: its file's name, numbered when taken ("hay", "hay_2").
+func _new_id(stem: String) -> String:
+	var taken := {}
+	for p: Dictionary in loc.get("scene", {}).get("pieces", []):
+		taken[str(p.get("id", ""))] = true
+	for pid: String in ws._piece_nodes:
+		taken[pid] = true
+	for pid: String in _edits():
+		taken[pid] = true
+	stem = stem.to_lower()
+	if not taken.has(stem):
+		return stem
+	var n := 2
+	while taken.has("%s_%d" % [stem, n]):
+		n += 1
+	return "%s_%d" % [stem, n]
+
+
+## A THING OF THE RUBRIC put into this place: `file` is its picture from the world's root (a piece of any of the
+## rubric's places, a hand prop), `m` where it was dropped on the picture (px): its foot stands there. It is as tall
+## as it is at home (a piece: its height in its own place against the heroes; a hand prop: a small thing), and is the
+## chosen one. The same picture any number of times: each is its own piece.
+func add(file: String, m: Vector2) -> String:
+	if loc.is_empty() or file == "" or ".." in file:
+		return ""
+	var image: String = _root().path_join(file)
+	var got: Array = ws._set_picture(image)
+	if got.is_empty():
+		ws._say("Нет такой картинки: %s" % file)
+		return ""
+	var isz := Vector2((got[0] as Image).get_size())
+	var tall: float = 0.125 * ws.SIZE.y            # (a hand prop: a small thing; sized after)
+	var like := {}
+	if file.begins_with("sets/"):
+		for l: Variant in ws.cfg.get("locations", []):
+			if not (l is Dictionary) or str((l as Dictionary).get("dir", "")).get_file() != file.get_slice("/", 1):
+				continue
+			var lsc: Dictionary = (l as Dictionary).get("scene", {})
+			for p: Dictionary in ws.pieces_now(str(l["id"]), lsc.get("pieces", [])):
+				if str(p.get("image", "")).get_file() == file.get_file() and (p.get("rect", []) as Array).size() == 4:
+					var there: float = ws.SIZE.y * (clampf(float(lsc.get("scale", 1.0)), 0.3, 4.0) if str(lsc.get("world", "")) == "picture" else 1.0)
+					tall = float(p["rect"][3]) * there
+					like = p
+					break
+	var W: Vector2 = ws.world
+	var size := Vector2(tall * isz.x / maxf(isz.y, 1.0), tall)
+	var c: Vector2 = ws.camera.center
+	var pid := _new_id(file.get_file().get_basename())
+	var d := {"id": pid, "image": image,
+		"rect": [snappedf((c.x - size.x * 0.5) / W.x, 0.00001), snappedf((c.y - size.y * 0.5) / W.y, 0.00001), snappedf(size.x / W.x, 0.00001), snappedf(size.y / W.y, 0.00001)],
+		"base": snappedf((c.y + size.y * 0.5) / W.y, 0.0001)}
+	if like.has("bias"):
+		d["bias"] = like["bias"]
+	_edits()[pid] = d
+	if not ws.loc_extra.has(loc["id"]):
+		ws.loc_extra[loc["id"]] = []
+	(ws.loc_extra[loc["id"]] as Array).append(pid)
+	ws._add_piece(d)
+	if not ws._piece_nodes.has(pid):
+		_edits().erase(pid)
+		(ws.loc_extra[loc["id"]] as Array).erase(pid)
+		return ""
+	ws._place_layers()
+	for i in 3:                                    # (its layer is where its depth says: the foot comes under the pointer)
+		var pn: Dictionary = ws._piece_nodes[pid]
+		var p: Vector2 = (pn["layer"] as CanvasLayer).transform.affine_inverse() * m
+		var r: Rect2 = pn["rect"]
+		var x: float = fposmod(p.x, W.x) if ws.wrap else p.x
+		_move_to(pid, Vector2(x - r.size.x * 0.5, p.y - r.size.y))
+		_remember(pid, clampf(p.y / W.y, 0.3, 1.2))
+		ws._place_layers()
+	choose(pid, false)
+	if _list != null:
+		_fill_list()
+	ws._log("location", "в «%s» поставлен предмет «%s» (%s)" % [str(loc.get("title", loc["id"])), pid, file])
+	return pid
+
+
+## A piece taken away (none named: the chosen one). One put in here and not saved is simply gone; one of the set's own
+## is gone from the set when the location is saved.
+func remove(pid: String = "") -> void:
+	if pid == "":
+		pid = ws.loc_sel
+	if pid == "" or not ws._piece_nodes.has(pid):
+		return
+	var pn: Dictionary = ws._piece_nodes[pid]
+	(pn["layer"] as CanvasLayer).visible = false      # (kept, unseen: what swings or spins it still has it)
+	if ws.life != null:
+		ws.life.piece_gone(pn)
+	ws._piece_nodes.erase(pid)
+	_edits().erase(pid)
+	var extra: Array = ws.loc_extra.get(loc["id"], [])
+	if extra.has(pid):
+		extra.erase(pid)
+	else:
+		if not ws.loc_gone.has(loc["id"]):
+			ws.loc_gone[loc["id"]] = []
+		(ws.loc_gone[loc["id"]] as Array).append(pid)
+	if _drag == pid:
+		_drag = ""
+	if ws.loc_sel == pid:
+		ws.loc_sel = ""
+	if _list != null:
+		_fill_list()
+	_show_info()
+	_draw_strip()
+	ws._log("location", "из «%s» убран предмет «%s»" % [str(loc.get("title", loc["id"])), pid])
+	ws._dirty_state = true
 
 
 func key(code: int) -> bool:
@@ -374,9 +640,25 @@ func _place_size(v: float) -> void:
 	ws._reload()
 
 
+## «Отменить»: the place as it was saved: things moved go back, things put in go, things taken away return.
+func reset() -> void:
+	if loc.is_empty():
+		return
+	var id: String = str(loc["id"])
+	(ws.loc_edits.get(id, {}) as Dictionary).clear()
+	ws.loc_extra.erase(id)
+	ws.loc_gone.erase(id)
+	ws.loc_scale.erase(id)
+	ws.loc_sel = ""
+	_drag = ""
+	ws._log("location", "локация «%s»: несохранённое отменено" % str(loc.get("title", id)))
+	ws._reload()
+
+
 func save() -> void:
 	var sized: bool = ws.loc_scale.has(loc.get("id", ""))
-	if loc.is_empty() or (_edits().is_empty() and not sized):
+	var gone: Array = ws.loc_gone.get(loc.get("id", ""), [])
+	if loc.is_empty() or (_edits().is_empty() and gone.is_empty() and not sized):
 		ws._say("Нечего сохранять: предметы не двигали.")
 		return
 	var path: String = str(loc.get("dir", "")).path_join("set.json")
@@ -396,34 +678,73 @@ func save() -> void:
 		bk.close()
 	if sized:
 		st["scale"] = ws.loc_scale[loc["id"]]
-	var n := 0
+	var n: int = _edits().size() + gone.size()
+	# (what lives ON a piece goes with it: a lamp's glow to where the lamp stands now; a piece gone takes its own away)
+	var was := {}
+	for p: Dictionary in st.get("pieces", []):
+		was[str(p.get("id", ""))] = p
+	var life: Array = []
+	for l: Variant in st.get("life", []):
+		if not (l is Dictionary):
+			life.append(l)
+			continue
+		var on: String = str((l as Dictionary).get("on", (l as Dictionary).get("piece", "")))
+		if on != "" and gone.has(on):
+			continue
+		if (l as Dictionary).has("on") and (l as Dictionary).has("at") and _edits().has(on) and was.has(on):
+			var a: Array = was[on].get("rect", [])
+			var b: Array = _edits()[on].get("rect", [])
+			var at: Array = l["at"]
+			if a.size() == 4 and b.size() == 4 and at.size() == 2 and float(a[2]) > 0.0 and float(a[3]) > 0.0:
+				l["at"] = [snappedf(float(b[0]) + (float(at[0]) - float(a[0])) * float(b[2]) / float(a[2]), 0.0001),
+					snappedf(float(b[1]) + (float(at[1]) - float(a[1])) * float(b[3]) / float(a[3]), 0.0001)]
+				if (l as Dictionary).has("radius"):
+					l["radius"] = snappedf(float(l["radius"]) * float(b[3]) / float(a[3]), 0.0001)
+		life.append(l)
+	if st.has("life"):
+		st["life"] = life
+	# (set.json names its pictures from its own folder: a thing of another place or a hand prop from the world's root)
+	var kept: Array = []
 	for p: Dictionary in st.get("pieces", []):
 		var pid := str(p.get("id", ""))
+		if pid != "" and gone.has(pid):
+			continue
 		if _edits().has(pid):
 			var e: Dictionary = _edits()[pid]
 			p["rect"] = e["rect"]
 			if e.has("base"):
 				p["base"] = e["base"]
-			n += 1
+		kept.append(p)
+	var here: String = str(loc.get("dir", "")) + "/"
+	for pid: String in ws.loc_extra.get(loc["id"], []):
+		if not _edits().has(pid):
+			continue
+		var e2: Dictionary = (_edits()[pid] as Dictionary).duplicate(true)
+		var img: String = str(e2.get("image", ""))
+		e2["image"] = img.trim_prefix(here) if img.begins_with(here) else "../../" + img.trim_prefix(_root() + "/")
+		kept.append(e2)
+	st["pieces"] = kept
 	var out := FileAccess.open(path, FileAccess.WRITE)
 	out.store_string(JSON.stringify(st, " ", false) + "\n")
 	out.close()
 	# the location as the workshop holds it (read once at its start) is the saved one too: a stage made again
 	# (another mode, the place's size) shows the pieces where they were saved, not where they were at the start
 	var sc: Dictionary = loc.get("scene", {})
-	var held: Array = sc.get("pieces", [])
-	for i in held.size():
-		var hid := str((held[i] as Dictionary).get("id", ""))
-		if _edits().has(hid):
-			held[i] = _edits()[hid]
+	sc["pieces"] = ws.pieces_now(str(loc["id"]), sc.get("pieces", []))
+	if sc.has("life"):
+		sc["life"] = life
 	if sized:
 		sc["scale"] = ws.loc_scale[loc["id"]]
 	ws._log("location", "локация «%s»: сохранено предметов %d" % [str(loc.get("title", loc["id"])), n])
 	ws._emit("saved", {"kind": "location", "id": loc["id"], "pieces": n, "files": {"sets/%s/set.json" % loc["id"]: st}})
 	ws._say("Готово: в «%s» записаны места %d предм. (%s)%s. Мастерская и фильмы с этой локацией берут их отсюда; исходная версия (до первого сохранения) — set.json.bak." % [str(loc.get("title", loc["id"])), n, ", ".join(_edits().keys()), (" и размер места ×%.2f" % ws.loc_scale[loc["id"]]) if sized else ""])
 	_edits().clear()
+	ws.loc_extra.erase(loc["id"])
+	ws.loc_gone.erase(loc["id"])
+	ws.loc_scale.erase(loc["id"])      # (the size is in the scene held now: no longer "not saved")
 	_show_info()
 	_draw_strip()
+	ws._dirty_state = true
 
 
 # ----------------------------------------------------------------------------- drawing
@@ -461,4 +782,8 @@ class Outline extends Node2D:
 		var t: Transform2D = (pn["layer"] as CanvasLayer).transform
 		var r: Rect2 = pn["rect"]
 		var pts := PackedVector2Array([t * r.position, t * Vector2(r.end.x, r.position.y), t * r.end, t * Vector2(r.position.x, r.end.y), t * r.position])
-		draw_polyline(pts, Color(0.7, 0.16, 0.13, 0.95), 3.0)
+		draw_polyline(pts, Color(0.96, 0.93, 0.87, 0.95), 3.0)
+		for i in 4:                                # (the corners: taken, they size it)
+			var held: bool = not ed._size.is_empty() and is_equal_approx((ed._size["corner"] as Vector2).x, [r.position.x, r.end.x, r.end.x, r.position.x][i])
+			draw_rect(Rect2(pts[i] - Vector2(9, 9), Vector2(18, 18)), Color(0.07, 0.09, 0.11, 1.0))
+			draw_rect(Rect2(pts[i] - Vector2(6, 6), Vector2(12, 12)), Color(0.76, 0.2, 0.15, 1.0) if held else Color(0.96, 0.93, 0.87, 1.0))

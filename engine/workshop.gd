@@ -101,6 +101,8 @@ static var loc_view := {"x": 0.5, "y": 0.55, "zoom": 1.0}   # «Локация»
 static var loc_sel := ""            # «Локация» mode: the chosen piece
 static var loc_scale := {}          # «Локация» mode: location id -> its size against the heroes (set.json "scale"), as set here
 static var loc_edits := {}          # «Локация» mode: location id -> {piece id -> its set.json piece, moved}, until saved
+static var loc_extra := {}          # «Локация» mode: location id -> [piece id] put in here (their pieces are in loc_edits), in order
+static var loc_gone := {}           # «Локация» mode: location id -> [piece id] of the set's own taken away
 var _locedit = null                   # the «Локация» mode (engine/locedit.gd)
 var _wide := false                    # the location is wider than the stage (a ring): the camera is on in every mode
 var _loc_box: Control = null           # the locations' chooser, when it is open
@@ -283,12 +285,8 @@ func _ready() -> void:
 		for key: String in part:
 			preset[key] = part[key]
 		# (the pieces moved in the «Локация» mode and not saved yet stay where they were put)
-		var ed: Dictionary = loc_edits.get(location, {})
-		if not ed.is_empty():
-			var ps: Array = []
-			for p: Dictionary in part.get("pieces", []):
-				ps.append(ed.get(str(p.get("id", "")), p))
-			preset["pieces"] = ps
+		if not (loc_edits.get(location, {}) as Dictionary).is_empty() or not (loc_gone.get(location, []) as Array).is_empty():
+			preset["pieces"] = pieces_now(location, part.get("pieces", []))
 	# the window's base is the stage AND the panel: a narrower window shrinks both, a wider one widens the panel
 	get_tree().root.content_scale_size = Vector2i(int(SIZE.x + (0.0 if no_panel else PANEL_W)), int(SIZE.y))
 	# (the «Локация» mode looks through the camera; so does every mode in a wide location: the heroes kept in view)
@@ -297,6 +295,9 @@ func _ready() -> void:
 	set_physics_process(true)
 	_pair_order()
 	_emit("ready", {"row": row, "location": location, "tab": ["mechanics", "poses", "location"][tab]})
+	# (the page's canvas made wider or narrower: the «Локация» mode sees the place that wide, the page is told)
+	if not get_viewport().size_changed.is_connected(_resized):
+		get_viewport().size_changed.connect(_resized)
 	_publish_catalog()
 	if not _queued.is_empty():                  # (the rest of a batch whose command made the stage again)
 		# (after the new stage has stood a moment: drawn, its poses taken, before a shot or a measure of it)
@@ -1268,8 +1269,36 @@ func _switch_world(w: Dictionary) -> void:
 
 
 ## The camera's picture: the stage on the left (the panel is beside it, not under the camera).
+func _resized() -> void:
+	_dirty_state = true
+	if tab == 2 and _locedit != null and camera != null and camera.on:
+		_locedit._aim(0.0)
+
+
 func _picture() -> Vector2:
+	# («Локация» of a wide place: the page's canvas may be wider than a frame, the place is seen that wide)
+	if tab == 2 and _wide and no_panel:
+		var vs: Vector2 = get_viewport().get_visible_rect().size
+		if vs.x > SIZE.x + 1.0:
+			return Vector2(vs.x, SIZE.y)
 	return SIZE
+
+
+## The pieces of a location as they are now: the set's own (a moved one as moved, a taken away one gone), then the
+## ones put in here, in the order they came.
+static func pieces_now(id: String, own: Array) -> Array:
+	var ed: Dictionary = loc_edits.get(id, {})
+	var gone: Array = loc_gone.get(id, [])
+	var out: Array = []
+	for p: Dictionary in own:
+		var pid := str(p.get("id", ""))
+		if pid != "" and gone.has(pid):
+			continue
+		out.append(ed.get(pid, p))
+	for pid: String in loc_extra.get(id, []):
+		if ed.has(pid):
+			out.append(ed[pid])
+	return out
 
 
 ## The locations' chooser, over the panel: a search by name and the cards (a small picture, the name), three in a row,
@@ -4295,7 +4324,7 @@ func _input(event: InputEvent) -> void:
 			return
 	if tab == 2 and _locedit != null:
 		var ml: Vector2 = get_canvas_transform().affine_inverse() * (event as InputEventMouse).position
-		if (ml.x < SIZE.x or _locedit._drag != "") and _locedit.mouse(event, ml):
+		if (ml.x < _picture().x or _locedit.busy()) and _locedit.mouse(event, ml):
 			get_viewport().set_input_as_handled()
 		return
 	if tab != 1 and not _pause_dots():
@@ -4700,6 +4729,13 @@ func state() -> Dictionary:
 	st["pair_depth"] = pair_depth
 	st["location_view"] = loc_view
 	st["location_scale"] = loc_scale.get(location, null)
+	# (every place with something not saved: the page's grid of places marks them)
+	var lun: Array = []
+	for l: Dictionary in cfg.get("locations", []):
+		var lid := str(l.get("id", ""))
+		if not (loc_edits.get(lid, {}) as Dictionary).is_empty() or not (loc_gone.get(lid, []) as Array).is_empty() or loc_scale.has(lid):
+			lun.append(lid)
+	st["locations_unsaved"] = lun
 	st["layers"] = {"whole": _layer_now("whole") if row == "pair" else "", "arm_r": _layer_now("arm_r"), "arm_l": _layer_now("arm_l"), "legs": _layer_now("legs")}
 	st["pair_front"] = pair_front
 	if row == "pair":                  # (each hero's own, for its card: the one not edited keeps its pose aside)
@@ -4776,12 +4812,20 @@ func state() -> Dictionary:
 		st["location_window"] = {"x": (camera.center.x - half.x) / world.x, "w": half.x * 2.0 / world.x,
 			"y": (camera.center.y - half.y) / world.y, "h": half.y * 2.0 / world.y}
 		var pcs: Array = []
+		var put: Array = loc_extra.get(location, [])
 		for pid: String in _piece_nodes:
 			if pid == "":
 				continue
 			var r: Rect2 = _piece_nodes[pid]["rect"]
-			pcs.append({"id": pid, "rect": [snappedf(r.position.x / world.x, 0.00001), snappedf(r.position.y / world.y, 0.00001), snappedf(r.size.x / world.x, 0.00001), snappedf(r.size.y / world.y, 0.00001)]})
+			pcs.append({"id": pid, "rect": [snappedf(r.position.x / world.x, 0.00001), snappedf(r.position.y / world.y, 0.00001), snappedf(r.size.x / world.x, 0.00001), snappedf(r.size.y / world.y, 0.00001)],
+				"file": _locedit.file_of(pid), "put": put.has(pid)})
 		st["location_pieces"] = pcs
+		st["location_gone"] = loc_gone.get(location, [])
+		# (the chosen piece on the picture, in shares of it: the page's buttons stand by it)
+		var pic: Vector2 = _picture()
+		st["location_picture"] = [pic.x, pic.y]
+		st["location_box"] = _locedit.box_of(loc_sel, pic)
+		st["location_busy"] = _locedit.busy()
 		st["location_rounding"] = _locedit._round > 0.0
 	return st
 
@@ -5029,8 +5073,14 @@ func run(line: String) -> void:
 		"rest":
 			pose_now = rest_pose()
 			_apply_pose()
-		"lsel":                        # lsel:<piece>: choose a piece of the location (the camera goes to it)
-			_locedit.choose(bits[1], true)
+		"lsel":                        # lsel:<piece>: choose a piece of the location (the camera goes to it); lsel: none
+			_locedit.choose(bits[1] if bits.size() > 1 else "", true)
+		"ldrop":                       # ldrop:<u>:<v>:<file>: a thing of the rubric put in, its foot at that spot of the
+			if bits.size() > 3:             # picture (shares of it); <file> from the world's root: sets/barn/hay.png
+				var dp: Vector2 = _picture()
+				_locedit.add(":".join(bits.slice(3)), Vector2(float(bits[1]) * dp.x, float(bits[2]) * dp.y))
+		"ldel":                        # ldel[:<piece>]: that piece (none: the chosen one) taken away
+			_locedit.remove(bits[1] if bits.size() > 1 else "")
 		"lmove":                       # lmove:<dx>:<dy>: the chosen piece moved (world px)
 			var pn: Dictionary = _piece_nodes[loc_sel]
 			_locedit._move_to(loc_sel, (pn["rect"] as Rect2).position + Vector2(float(bits[1]), float(bits[2])))
@@ -5055,6 +5105,8 @@ func run(line: String) -> void:
 			_locedit._round = 12.0
 		"lsave":                       # lsave: «Сохранить локацию»
 			_locedit.save()
+		"lreset":                      # lreset: what was not saved in this place is dropped (it stands as saved)
+			_locedit.reset()
 		"lpick":                       # lpick[:<words>]: open the locations' chooser (and type in its search)
 			_open_locations()
 			if bits.size() > 1:
