@@ -2823,6 +2823,8 @@ func _seek_reached() -> bool:
 		return true
 	var r: Variant = _run_of(_main())
 	if r == null:
+		if not _due_lines.is_empty() or not _pending.is_empty():
+			return false                         # (its lines wait for the hero to come to rest: not begun yet)
 		return _play_steps > 30                  # (its lines not issued yet, or it is over)
 	var n := int(_seek["phase"])
 	if r.i > n:
@@ -3838,6 +3840,11 @@ func _draw_dots(canvas: Node2D) -> void:
 				canvas.draw_circle(po[k], r0 + 1.5, Color(1, 1, 1, 0.55), true, -1.0, true)
 				canvas.draw_circle(po[k], r0, Color(C_DOT_LIMB, 0.45), true, -1.0, true)
 	var pts := _dot_points(a)
+	if row == "pair" and pts.has("foot_l") and pts.has("foot_r"):
+		var fl: Vector2 = pts["foot_l"]
+		var fr: Vector2 = pts["foot_r"]
+		var fy: float = maxf(fl.y, fr.y) + 34.0
+		canvas.draw_line(Vector2(minf(fl.x, fr.x) - 30.0, fy), Vector2(maxf(fl.x, fr.x) + 30.0, fy), Color("3fbf7f"), 5.0, true)
 	for k: String in pts:
 		var at: Vector2 = pts[k]
 		var col: Color = C_DOT_BODY if k in ["body", "neck", "head", "shoulder_l", "shoulder_r"] else C_DOT_LIMB
@@ -3925,6 +3932,9 @@ func _input(event: InputEvent) -> void:
 			return
 		var o0: Actor = _pair_actor(1 - pair_edit) if row == "pair" else null
 		if _pick(a, m) == "" and (o0 == null or _pick(o0, m) == ""):
+			if o0 != null and _on_puppet(o0, a, m):    # (the other puppet itself pressed: it is the one chosen)
+				_pick_edit(1 - pair_edit)
+				get_viewport().set_input_as_handled()
 			return
 		_frame_start()
 		if tab != 1:
@@ -3933,11 +3943,26 @@ func _input(event: InputEvent) -> void:
 	if row == "pair" and _drag == "" and _dots_on and hand_cam <= 0.0 and event is InputEventMouseButton 			and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT 			and _pick(a, m) == "":
 		var ko := 1 - pair_edit
 		var other: Actor = _pair_actor(ko)
-		if other != null and _pick(other, m) != "":
+		if other != null and (_pick(other, m) != "" or _on_puppet(other, a, m)):
 			_pick_edit(ko)
 			a = _edited()
 	if _dots_mouse(event, a, m):
 		get_viewport().set_input_as_handled()
+
+
+## A press on the puppet `a` itself, not on `than` (a pair: the one pressed is the one chosen): inside the box of its
+## dots, a little wider, and nearer to its body than to the other's (arms round each other cross the boxes).
+func _on_puppet(a: Actor, than: Actor, m: Vector2) -> bool:
+	var pts := _dot_points(a)
+	if pts.is_empty() or not pts.has("body"):
+		return false
+	var box := Rect2(pts["body"], Vector2.ZERO)
+	for k: String in pts:
+		box = box.expand(pts[k])
+	if not box.grow(36.0).has_point(m):
+		return false
+	var other: Dictionary = _dot_points(than) if than != null else {}
+	return not other.has("body") or absf(m.x - (pts["body"] as Vector2).x) < absf(m.x - (other["body"] as Vector2).x)
 
 
 func _dots_mouse(event: InputEvent, a: Actor, m: Vector2) -> bool:
