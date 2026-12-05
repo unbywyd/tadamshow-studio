@@ -100,6 +100,18 @@ func _on_recipe(result: int, code: int, _h: PackedStringArray, body: PackedByteA
 			return
 		f.store_string(str(w["text"]))
 		f.close()
+	# the browser keeps user:// between visits: a movement saved there once would stay in the list for ever. The
+	# recipe is the truth: what it does not name is taken out of the folder the workshop saves into.
+	var keep_dir: String = str(_workshop.get("save_dir", ""))
+	if keep_dir.begins_with("user://") and DirAccess.dir_exists_absolute(keep_dir):
+		var named := {}
+		for nf in _files:
+			named[str(nf["path"])] = true
+		for nw in r.get("write", []):
+			named[str(nw["path"])] = true
+		for old: String in DirAccess.get_files_at(keep_dir):
+			if not named.has(keep_dir.path_join(old)):
+				DirAccess.remove_absolute(keep_dir.path_join(old))
 	for a in r.get("args", []):
 		_args.append(str(a))
 	if _files.is_empty():

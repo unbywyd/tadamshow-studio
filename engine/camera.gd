@@ -39,6 +39,7 @@ const CLOSEST := 2.6                 # the closest the camera goes, times the wi
                                      # picture: past this its strokes show)
 var back_scale := 1.0               # (stage.gd: the background's depth scale when the scene has parallax)
 var closest := CLOSEST              # (a scene with focus: the background is soft anyway, closer is fine)
+var loose := 1.0                    # (the master's look: this much wider than the widest is let - bars round the world)
 ## A RING (stage.gd "wrap": a location whose walls go all the way round, its left edge meeting its right): the window
 ## never stops at the sides, it goes the short way round to where it is sent (over the seam too), and its middle is
 ## kept within [0, world.x) (the stage draws the ring again on both sides; docs/environment-tz.md).
@@ -167,7 +168,7 @@ func frame(box: Rect2, fill: float, top: float) -> Array:
 ## Kept inside the world: never zoomed out past the widest, never in past CLOSEST (the background would blur),
 ## never past an edge.
 func _clamp(c: Vector2, z: float) -> Array:
-	z = clampf(z, widest(), widest() * closest)
+	z = clampf(z, widest() * clampf(loose, 0.2, 1.0), widest() * closest)
 	var half: Vector2 = screen / z * 0.5
 	# with parallax the background (depth scale back_scale < 1) slides along with the camera: the window shows its
 	# point mid + back_scale (c - mid), so the camera may go 1 / back_scale times further before its edge shows

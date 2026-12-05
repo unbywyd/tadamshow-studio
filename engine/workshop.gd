@@ -134,6 +134,9 @@ static var drafts: Dictionary = {}       # action id -> the action as edited her
 static var _draft_orig: Dictionary = {}  # action id -> as it was before the first edit
 static var _draft_n: Dictionary = {}     # action id -> edits made
 static var _draft_saved: Dictionary = {} # action id -> the edits counted when it was saved last
+static var _draft_steps: Dictionary = {} # action id -> the steps (from 0) its edits changed
+var _zoom_settle := 0                     # (steps the camera still takes on a paused stage after the zoom changed)
+static var view_zoom := 1.0              # the master's own look at the stage: further (< 1) or closer (> 1); not the film's
 var _acc := 0.0
 var _over_mode := false             # laid over what plays, instead of a clean switch
 var _loop := false
@@ -285,7 +288,7 @@ func _ready() -> void:
 	# the window's base is the stage AND the panel: a narrower window shrinks both, a wider one widens the panel
 	get_tree().root.content_scale_size = Vector2i(int(SIZE.x + (0.0 if no_panel else PANEL_W)), int(SIZE.y))
 	# (the «Локация» mode looks through the camera; so does every mode in a wide location: the heroes kept in view)
-	camera_on = (tab == 2 and location != "") or _wide or hand_cam > 0.0
+	camera_on = (tab == 2 and location != "") or _wide or hand_cam > 0.0 or not is_equal_approx(view_zoom, 1.0)
 	super._ready()
 	set_physics_process(true)
 	_pair_order()
@@ -666,8 +669,9 @@ func _physics_process(delta: float) -> void:
 		while _steps_wanted > 0:
 			_steps_wanted -= 1
 			_one_step(delta)
-		if hand_cam > 0.0 and camera != null and camera.on:
-			_camera_step()                     # («Кисть»: the camera goes to the hand on a paused stage too)
+		if camera != null and camera.on and (hand_cam > 0.0 or not is_equal_approx(view_zoom, 1.0) or _zoom_settle > 0):
+			_zoom_settle = maxi(_zoom_settle - 1, 0)
+			_camera_step()                     # («Кисть», the master's zoom: the camera goes there on a paused stage too)
 			_place_layers()
 		return
 	_acc += speed
@@ -714,8 +718,19 @@ func _process(delta: float) -> void:
 	if _dots != null:
 		_dots.transform = camera.transform() if camera != null and camera.on else Transform2D.IDENTITY
 		_dots.queue_redraw()
-	if _wide and tab != 2:
+	if (_wide or not is_equal_approx(view_zoom, 1.0)) and tab != 2:
 		_cam_line = {"camera": "wide"}             # (the heroes in view)
+		if not is_equal_approx(view_zoom, 1.0) and not actors.is_empty():
+			# the master's zoom: about the heroes (closer: their middle; further: the whole place, bars above and below)
+			var mx := 0.0
+			var my := 0.0
+			for va: Actor in actors.values():
+				var bp: Vector2 = va.puppet.body_position()
+				mx += bp.x / actors.size()
+				my += bp.y / actors.size()
+			_cam_line = {"camera": "wide", "x": mx / world.x, "y": (my - 0.04 * world.y) / world.y if view_zoom > 1.0 else 0.5, "zoom": view_zoom}
+	if camera != null:
+		camera.loose = minf(view_zoom, 1.0) if tab != 2 else 1.0
 	if not _hand_done and not (hand_custom.is_empty() and hand_layer.is_empty()) and not actors.is_empty():
 		_hand_done = true
 		_hand_apply()
@@ -1351,7 +1366,7 @@ func _show_mode(i: int) -> void:
 	if i != 1:
 		_frame = {}
 	_emit("mode", {"tab": ["mechanics", "poses", "location"][clampi(i, 0, 2)]})
-	if ((i == 2 and location != "") or _wide) != camera_on:
+	if ((i == 2 and location != "") or _wide or not is_equal_approx(view_zoom, 1.0)) != camera_on:
 		tab = i                                   # (the camera comes on or goes off: the scene is made again)
 		_reload()
 		return
@@ -2546,6 +2561,7 @@ func _frame_fix() -> void:
 		var pi := int(e["phase"])
 		if pi < 0 or pi >= phases.size():
 			continue
+		var also: Array = []                         # (the other steps changed with this one: the same pose of an arm)
 		var phase: Dictionary = phases[pi]
 		var side := str(e["side"])
 		var changed := 0
@@ -2567,20 +2583,37 @@ func _frame_fix() -> void:
 			var was: Variant = phase.get(key, null)
 			var spec: Dictionary = (was as Dictionary).duplicate(true) if was is Dictionary else {}
 			var n0 := changed
+			var arm_set := false                     # (the arm put somewhere else: the steps holding the same pose follow)
+			var arm_shift := false                   # (...and it is still held at its place of a thing, moved by a bit)
 			var dr := float(c1.get("raise", c0["raise"])) - float(c0["raise"])
 			var de := float(c1.get("elbow", c0["elbow"])) - float(c0["elbow"])
 			if absf(dr) >= 2.0 or absf(de) >= 2.0:
-				if spec.has("at") or not (spec.has("raise") or spec.has("elbow")):
+				var held: bool = spec.get("at", null) is Dictionary and (spec["at"] as Dictionary).has("to")
+				var moved := Vector2.ZERO
+				if held:
+					var w0: Array = a.motion._from_angles(ch, {"raise": float(c0["raise"]), "elbow": float(c0["elbow"])})["at"]
+					var w1: Array = a.motion._from_angles(ch, {"raise": float(c1.get("raise", c0["raise"])), "elbow": float(c1.get("elbow", c0["elbow"]))})["at"]
+					moved = Vector2(float(w1[0]) - float(w0[0]), float(w1[1]) - float(w0[1]))
+				if held and moved.length() >= 0.02:
+					var at2: Dictionary = (spec["at"] as Dictionary).duplicate(true)
+					at2["dx"] = snappedf(float(at2.get("dx", 0.0)) + moved.x, 0.005)
+					at2["dy"] = snappedf(float(at2.get("dy", 0.0)) + moved.y, 0.005)
+					spec["at"] = at2
+					arm_set = true
+					arm_shift = true
+				elif spec.has("at") or not (spec.has("raise") or spec.has("elbow")):
 					if spec.get("at", null) is Dictionary and (spec["at"] as Dictionary).has("to"):
 						notes.append("рука шла к месту «%s»: теперь она в углах" % str(spec["at"]["to"]))
 					spec.erase("at")
 					spec["raise"] = snappedf(float(c1.get("raise", c0["raise"])), 1.0)
 					spec["elbow"] = snappedf(float(c1.get("elbow", c0["elbow"])), 1.0)
+					arm_set = true
 				else:
 					if spec.get("elbow", null) is String:
 						spec.erase("elbow")
 					_shift(spec, "raise", dr, float(c1.get("raise", 0.0)), 1.0)
 					_shift(spec, "elbow", de, float(c1.get("elbow", 0.0)), 1.0)
+					arm_set = true
 				changed += 1
 			var dw := float(c1.get("wrist", c0.get("wrist", 0.0))) - float(c0.get("wrist", 0.0))
 			if absf(dw) >= 2.0:
@@ -2628,6 +2661,38 @@ func _frame_fix() -> void:
 				changed += 1
 			if changed > n0:
 				phase[key] = spec
+				if arm_set and was is Dictionary:
+					for pj in phases.size():
+						if pj == pi or not (phases[pj] is Dictionary):
+							continue
+						var oph: Dictionary = phases[pj]
+						var both: bool = not oph.has(key) and key != "arms" and oph.get("arms", null) is Dictionary
+						var ov: Variant = oph.get("arms" if both else key, null)
+						if ov is Dictionary and _same_place(ov, was):
+							var o2: Dictionary = (ov as Dictionary).duplicate(true)
+							var oa: Variant = o2.get("at", null)
+							if arm_shift:
+								var oat: Dictionary = (oa as Dictionary).duplicate(true)   # (its own swing there is kept)
+								oat["dx"] = spec["at"]["dx"]
+								oat["dy"] = spec["at"]["dy"]
+								o2["at"] = oat
+							elif oa is Dictionary and (oa as Dictionary).has("base"):
+								# (a swing round a place: it goes on round the new place)
+								var nw: Array = a.motion._from_angles(ch, {"raise": float(_base_of(spec["raise"])), "elbow": float(_base_of(spec["elbow"]))})["at"]
+								var oat2: Dictionary = (oa as Dictionary).duplicate(true)
+								oat2["base"] = [snappedf(float(nw[0]), 0.01), snappedf(float(nw[1]), 0.01)]
+								o2["at"] = oat2
+							else:
+								o2.erase("at")
+								o2["raise"] = _pose_with_swing(_base_of(spec["raise"]), ov.get("raise", null))
+								o2["elbow"] = _pose_with_swing(_base_of(spec["elbow"]), ov.get("elbow", null))
+							if both:                              # (one spec for both arms: each its own now)
+								var oth: String = "arm_l" if key == "arm_r" else "arm_r"
+								oph[oth] = (ov as Dictionary).duplicate(true)
+								oph.erase("arms")
+							oph[key] = o2
+							if not pj in also:
+								also.append(pj)
 		if not bool(_frame.get("walk", false)):
 			changed += _fix_legs(phase, cap.get("legs", {}), mine.get("legs", {}) if mine.get("legs", null) is Dictionary else {}, side, a)
 		var b0: Dictionary = cap.get("body", {})
@@ -2670,7 +2735,13 @@ func _frame_fix() -> void:
 		drafts[did] = def
 		actions()[did] = def
 		_draft_n[did] = int(_draft_n.get(did, 0)) + 1
-		wrote.append("«%s» шаг %d (%s)" % [_title_of(def, did), pi + 1, str(_hero_def(hid).get("title", hid))])
+		var marks: Array = _draft_steps.get(did, [])
+		for sj: int in [pi] + also:
+			if not sj in marks:
+				marks.append(sj)
+		_draft_steps[did] = marks
+		also.sort()
+		wrote.append("«%s» шаг %d%s (%s)" % [_title_of(def, did), pi + 1, (" и с ним " + ", ".join(also.map(func(x: int) -> String: return str(x + 1)))) if not also.is_empty() else "", str(_hero_def(hid).get("title", hid))])
 	_hand_apply()
 	if wrote.is_empty():
 		_say("Ничего не изменилось: подвиньте руку, голову, кисть или слой.")
@@ -2832,8 +2903,118 @@ func _seek_reached() -> bool:
 	if r.i < n or r.i >= r.phases.size():
 		return false
 	if bool(r.phases[r.i].get("loop", false)):
-		return r.t >= minf(r.ease_time, 4.0)
+		return r.t >= minf(minf(r.ease_time, 4.0), r.length - 1.5 * MotionScript.DT)
 	return r.t >= r.length - 1.5 * MotionScript.DT
+
+
+## Two specs of an arm hold it in the SAME place (whatever swings there, however long it takes): the same place of a
+## thing or of the body, or the same angles.
+static func _same_place(a: Dictionary, b: Dictionary) -> bool:
+	var ka := _place_key(a)
+	return ka != "" and ka == _place_key(b)
+
+
+## A value's middle: a swing's base, or the value itself.
+static func _base_of(v: Variant) -> Variant:
+	return (v as Dictionary).get("base", 0.0) if v is Dictionary else v
+
+
+## Where a spec holds an arm, as a word to compare (a swing's middle is its place): "" = it says no place.
+static func _place_key(s: Dictionary) -> String:
+	var at: Variant = s.get("at", null)
+	if at is Dictionary and (at as Dictionary).has("to"):
+		var d: Dictionary = at
+		return "to %s %s %.3f %.3f %s" % [str(d["to"]), str(d.get("on", "")), float(d.get("dx", 0.0)), float(d.get("dy", 0.0)), str(d.get("carry", ""))]
+	if at is Dictionary and (at as Dictionary).get("base", null) is Array:
+		at = (at as Dictionary)["base"]
+	if at is Array and (at as Array).size() >= 2:
+		return "at %.2f %.2f" % [float(at[0]), float(at[1])]
+	if at != null or not s.has("raise"):
+		return ""
+	var out := "ang"
+	for k: String in ["raise", "elbow"]:
+		var v: Variant = s.get(k, 0.0)
+		if v is Dictionary:
+			v = (v as Dictionary).get("base", 0.0)
+		if not (v is float or v is int):
+			return ""
+		out += " %.0f" % float(v)
+	return out
+
+
+## «Поза как у шага до него»: step n of the chosen action takes the pose of the step before it - every channel that
+## step speaks of (arms, head, body, legs); its own time, repeat, name stay, and so does its own SWING of a channel
+## (a repeat that strums goes on strumming, in the new place). What the step before says nothing of is left as it is.
+func _step_inherit(n: int) -> void:
+	var m := _main()
+	if chosen == "" or not actions().has(chosen) or m == null:
+		return
+	var did := chosen
+	var def: Dictionary = (drafts[did] if drafts.has(did) else actions()[did]).duplicate(true)
+	var pk := _def_phases_key(def, m)
+	var phases: Array = def.get(pk, [])
+	if n < 1 or n >= phases.size() or not (phases[n] is Dictionary and phases[n - 1] is Dictionary):
+		_say("У этого шага нет шага до него.")
+		return
+	var prev: Dictionary = phases[n - 1]
+	var out: Dictionary = (phases[n] as Dictionary).duplicate(true)
+	if prev.has("arms") != out.has("arms") and (prev.has("arms") or out.has("arms")):
+		prev = prev.duplicate(true)
+		for d2: Dictionary in [prev, out]:
+			if d2.has("arms"):
+				for ak: String in ["arm_l", "arm_r"]:
+					if not d2.has(ak):
+						d2[ak] = (d2["arms"] as Dictionary).duplicate(true) if d2["arms"] is Dictionary else d2["arms"]
+				d2.erase("arms")
+	for k: String in prev:
+		if k in ["time", "loop", "name", "ease", "say", "sound"]:
+			continue
+		out[k] = _pose_with_swing(prev[k], out.get(k, null))
+	phases[n] = out
+	def[pk] = phases
+	if not _draft_orig.has(did):
+		_draft_orig[did] = (actions()[did] as Dictionary).duplicate(true)
+	drafts[did] = def
+	actions()[did] = def
+	_draft_n[did] = int(_draft_n.get(did, 0)) + 1
+	var marks: Array = _draft_steps.get(did, [])
+	if not n in marks:
+		marks.append(n)
+	_draft_steps[did] = marks
+	_log("frame", "«%s» шаг %d: поза как у шага %d" % [_title_of(def, did), n + 1, n])
+	_publish_catalog()
+	_seek_to(n)
+	_say("Шаг %d: поза как у шага %d. Правьте её дальше." % [n + 1, n])
+
+
+## A channel's pose `p` (of the step before) with the swing of `own` (this step's) on it, where it has one.
+static func _pose_with_swing(p: Variant, own: Variant) -> Variant:
+	var out: Variant = (p as Dictionary).duplicate(true) if p is Dictionary else ((p as Array).duplicate(true) if p is Array else p)
+	if not (own is Dictionary):
+		return out
+	var od: Dictionary = own
+	if od.has("amp"):                               # (this step swings the value itself)
+		if out is Dictionary and (out as Dictionary).has("amp"):
+			return out
+		var sw := {}
+		for k: String in ["amp", "rate", "phase"]:
+			if od.has(k):
+				sw[k] = od[k]
+		if out is Dictionary and (out as Dictionary).has("to"):   # (a place of a thing: the swing goes on there)
+			(out as Dictionary).merge(sw, true)
+			return out
+		if out is Dictionary and (out as Dictionary).has("base"):
+			(out as Dictionary).merge(sw, true)
+			return out
+		if out is float or out is int or out is Array:
+			sw["base"] = out
+			return sw
+		return out
+	if out is Dictionary:                           # (a channel of several values: an arm's "at", "raise", a leg's "drop")
+		for k2: String in od:
+			if od[k2] is Dictionary and (od[k2] as Dictionary).has("amp"):
+				out[k2] = _pose_with_swing(out[k2], od[k2]) if (out as Dictionary).has(k2) else (od[k2] as Dictionary).duplicate(true)
+	return out
 
 
 ## An edited action back as it was (not saved: nothing to undo on disk).
@@ -2845,6 +3026,7 @@ func _draft_undo(id: String) -> void:
 	_draft_orig.erase(id)
 	_draft_n.erase(id)
 	_draft_saved.erase(id)
+	_draft_steps.erase(id)
 	_log("frame", "правки «%s» отменены" % id)
 	_publish_catalog()
 	if chosen == id:
@@ -2882,8 +3064,10 @@ func _frame_state(st: Dictionary) -> void:
 	st["step_now"] = r.i if r != null and r.i < r.phases.size() else (int(st["frame"]["phase"]) if st["frame"] != null else (_held_step() if tab == 0 else -1))
 	var dr := {}
 	for id: String in drafts:
-		dr[id] = {"n": int(_draft_n.get(id, 0)), "saved": int(_draft_saved.get(id, -1)) == int(_draft_n.get(id, 0)), "title": _title_of(drafts[id], id)}
+		dr[id] = {"n": int(_draft_n.get(id, 0)), "saved": int(_draft_saved.get(id, -1)) == int(_draft_n.get(id, 0)), "title": _title_of(drafts[id], id),
+			"steps": _draft_steps.get(id, [])}
 	st["drafts"] = dr
+	st["view_zoom"] = view_zoom
 
 
 ## The pose with its arms said in ANGLES, read from the hero as it stands now (what the person sees is what is
@@ -3721,6 +3905,11 @@ func _save_action() -> void:
 		_save_pair(id, title, dir, core)
 		return
 	var act := poses_action(poses, id, title if title != "" else id, rest_pose())
+	if bool(cfg.get("propose", false)):
+		_log("save", "движение «%s» из %d поз отправлено на проверку" % [id, poses.size()])
+		_emit("saved", {"kind": "action", "id": id, "proposed": true, "files": {"actions/%s.json" % id: act}})
+		_say("Отправлено на проверку: «%s» (%s). В список движений попадёт после проверки." % [title if title != "" else id, id])
+		return
 	if FileAccess.file_exists(path):
 		var old: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 		if old is Dictionary:                    # (its passport stays: group, params, author ...)
@@ -3767,6 +3956,11 @@ func _save_pair(id: String, title: String, dir: String, core: bool) -> void:
 	var other := poses_action(half_b, id_b, name + " (второй в паре)", mirror_pose(rest_pose(b)))
 	other["group"] = "two"
 	other["partner_only"] = true
+	if bool(cfg.get("propose", false)):
+		_log("save", "движение для двоих «%s» + «%s» из %d поз отправлено на проверку" % [id, id_b, poses.size()])
+		_emit("saved", {"kind": "pair", "id": id, "partner": id_b, "proposed": true, "files": {"actions/%s.json" % id: lead, "actions/%s.json" % id_b: other}})
+		_say("Отправлено на проверку: «%s» (%s и %s). В список движений попадёт после проверки." % [name, id, id_b])
+		return
 	for pair: Array in [[lead, dir.path_join(id + ".json")], [other, dir.path_join(id_b + ".json")]]:
 		var act: Dictionary = pair[0]
 		var path: String = pair[1]
@@ -3819,11 +4013,23 @@ func _dot_points(a: Actor) -> Dictionary:
 	return out
 
 
+var _mark_arm := ""                 # the arm the panel points at ("arm_l" / "arm_r"), drawn over on the stage
+var _mark_hero := ""
+
+
 func _draw_dots(canvas: Node2D) -> void:
 	_draw_stands(canvas)
 	var a := _edited()
 	if a == null:
 		return
+	if _mark_arm != "" and hand_cam <= 0.0:
+		var ma: Actor = actors.get(_mark_hero, a) if _mark_hero != "" else a
+		var mp := _dot_points(ma)
+		var sd := _mark_arm.right(1)
+		if mp.has("shoulder_" + sd) and mp.has("elbow_" + sd) and mp.has("hand_" + sd):
+			var green := Color("3fbf7f")
+			canvas.draw_polyline(PackedVector2Array([mp["shoulder_" + sd], mp["elbow_" + sd], mp["hand_" + sd]]), Color(green, 0.9), 8.0, true)
+			canvas.draw_circle(mp["hand_" + sd], 13.0, Color(green, 0.95), true, -1.0, true)
 	if _trails:
 		for h: String in _trail:
 			var tr: Array = _trail[h]
@@ -4521,6 +4727,8 @@ func run(line: String) -> void:
 		"tab":
 			_show_mode(int(bits[1]))
 		"play":
+			_seek = {}
+			_resume_at = -1
 			_pick_action(bits[1])
 		"row":                         # row:proof: as the «Один герой / Все герои / Пробные тела» buttons do
 			row = bits[1]
@@ -4581,6 +4789,23 @@ func run(line: String) -> void:
 			else:
 				pose_now[bits[1]].erase("front")
 			_apply_pose()
+		"vzoom":                       # vzoom:<0.4..2.6>: the master's look at the stage, further or closer (1 = as filmed)
+			view_zoom = clampf(float(bits[1]) if bits.size() > 1 else 1.0, 0.4, 2.6)
+			_zoom_settle = 90
+			var zoom_on: bool = (tab == 2 and location != "") or _wide or hand_cam > 0.0 or not is_equal_approx(view_zoom, 1.0)
+			if camera != null and camera.on != zoom_on:
+				camera.on = zoom_on
+				camera.screen = _picture() if zoom_on else world
+				if not zoom_on:
+					_cam_line = {"camera": "wide"}
+			_dirty_state = true
+		"mark":                        # mark:<arm_l|arm_r>[@hero] / mark: : that arm shown on the stage (the panel's row under the mouse)
+			_mark_arm = ""
+			_mark_hero = ""
+			if bits.size() > 1 and bits[1] != "":
+				var mw := _at_hero(":".join(bits.slice(1)))
+				_mark_arm = str(mw[0])
+				_mark_hero = str(mw[1][0]) if ":".join(bits.slice(1)).contains("@") and not (mw[1] as Array).is_empty() else ""
 		"dots":                        # dots:0 / dots:1: as the «Точки» button does
 			_dots_on = bits[1] == "1"
 		"look":                        # look:arm_r:edge: as the «Правая кисть» buttons do
@@ -4806,6 +5031,8 @@ func run(line: String) -> void:
 					_frame_replay(true)
 			else:
 				_frame_start()
+		"inherit":                     # inherit:<n>: step n (from 0) of the chosen action takes the pose of the step before it
+			_step_inherit(int(bits[1]) if bits.size() > 1 else 0)
 		"seek":                        # seek:<n>: the chosen action from its start to the end of its step n (from 0), held
 			_seek_to(int(bits[1]))
 		"draft":                       # draft:save: the edited actions saved (as «Сохранить» does); draft:undo[:<id>]
@@ -4893,7 +5120,7 @@ func run(line: String) -> void:
 				hand_arm = cw[0]
 				hand_hero = str(cw[1][0]) if ":".join(bits.slice(2)).contains("@") and not (cw[1] as Array).is_empty() else ""
 			# the camera switched on / off as it is (no new stage: a paused action stays where it is)
-			var want_on: bool = (tab == 2 and location != "") or _wide or hand_cam > 0.0
+			var want_on: bool = (tab == 2 and location != "") or _wide or hand_cam > 0.0 or not is_equal_approx(view_zoom, 1.0)
 			if camera != null and camera.on != want_on:
 				camera.on = want_on
 				camera.screen = _picture() if want_on else world
