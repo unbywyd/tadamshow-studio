@@ -2055,6 +2055,29 @@ func _prop_title(name: String) -> String:
 
 
 var _items_lib: Array = []
+static var _thumbs_given := false
+
+
+## Each thing's picture small (a PNG as a data: URL, fitted into 128 px), for the page: {key: url}.
+func _item_thumbs() -> Dictionary:
+	var out := {}
+	for it: Dictionary in _item_catalog():
+		var key: String = it["key"]
+		var img: Image = null
+		if key.begins_with("lib:"):
+			var tex := load("res://items/%s.png" % key.trim_prefix("lib:")) as Texture2D
+			img = tex.get_image() if tex != null else null
+		else:
+			img = Image.load_from_file(str(cfg.get("world", "")).path_join("media").path_join(key.trim_prefix("world:")))
+		if img == null or img.is_empty():
+			continue
+		if img.is_compressed():
+			img.decompress()
+		var k: float = 128.0 / maxf(img.get_width(), img.get_height())
+		if k < 1.0:
+			img.resize(maxi(1, int(img.get_width() * k)), maxi(1, int(img.get_height() * k)), Image.INTERPOLATE_LANCZOS)
+		out[key] = "data:image/png;base64," + Marshalls.raw_to_base64(img.save_png_to_buffer())
+	return out
 
 
 var _props_of_world: Variant = null
@@ -3755,6 +3778,9 @@ func _publish_catalog() -> void:
 	_catalog_n += 1
 	if OS.has_feature("web"):
 		JavaScriptBridge.eval("window.tadamActions = %s" % JSON.stringify(c), true)
+		if not _thumbs_given:                  # (the things' small pictures, once a window: the page's grid of them)
+			_thumbs_given = true
+			JavaScriptBridge.eval("window.tadamItemThumbs = %s" % JSON.stringify(_item_thumbs()), true)
 	else:
 		var dir: String = str(cfg.get("state_dir", ""))
 		if dir != "":
