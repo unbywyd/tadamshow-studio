@@ -45,7 +45,7 @@ def _fresh(picture: Path, m: Path) -> bool:
             return True
         if src["bytes"] == st.st_size and src["sha256"] == _sha(picture):
             d["source"]["mtime_ns"] = st.st_mtime_ns           # (copied or touched: the same picture)
-            m.write_text(json.dumps(d, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+            m.write_bytes((json.dumps(d, ensure_ascii=False, indent=1) + "\n").encode("utf-8"))
             return True
     except (OSError, ValueError, KeyError, TypeError):
         pass
@@ -92,6 +92,6 @@ def ensure(picture: Path | str) -> Path | None:
     d = {"width": w, "height": h, "source": {"bytes": st.st_size, "mtime_ns": st.st_mtime_ns, "sha256": _sha(picture)},
          "tiles": tiles}
     tmp = m.with_suffix(".tmp")
-    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    tmp.write_bytes((json.dumps(d, ensure_ascii=False, indent=1) + "\n").encode("utf-8"))
     os.replace(tmp, m)
     return m

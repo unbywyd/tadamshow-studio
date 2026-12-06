@@ -12,7 +12,9 @@ A small server on 127.0.0.1 serves:
     /proof/<path>         the proof bodies (the kit's out/proof)
     GET /usage?action=<id>  which episodes of the folder call it (for «Обновить везде / Только для новых»)
     POST /save            {"files": {path: json}, "keepOld": [id]} → written into the folder (actions/<id>.json,
-                          sets/<slug>/set.json only; the file as it was kept once as <file>.bak). keepOld: the action
+                          sets/<slug>/set.json only; the file as it was kept once as <file>.bak). A location saved
+                          with a thing of another place or a hand prop gets the picture copied into its own folder
+                          (as the site's master does). keepOld: the action
                           as it was stays as `<id>__v<N>` (a pair's other half with it) and the episodes that call it
                           are renamed onto it; a version nothing calls any more goes. With --core the actions go into
                           the core library (engine/actions) instead.
@@ -37,6 +39,10 @@ SITE = "https://tadamshow.com/lab/engine/"
 PAGE = Path(__file__).resolve().parent / "data" / "master"
 SAVABLE = re.compile(r"^(actions/[a-z][a-z0-9_]{0,59}\.json|sets/[a-z0-9][a-z0-9_-]{0,59}/set\.json)$")
 VERSION = re.compile(r"^(.+)__v(\d+)$")
+FOREIGN = re.compile(r"^\.\./\.\./(.+)$")
+PICTURE = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}\.(?:png|webp|jpg|jpeg)"
+THING_OF_SET = re.compile(rf"^sets/([a-z0-9][a-z0-9_-]{{0,59}})/({PICTURE})$")
+THING_PROP = re.compile(rf"^media/props/({PICTURE})$")
 ACTION_KEYS = ("do", "react")
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".json": "application/json", ".wasm": "application/wasm", ".pck": "application/octet-stream", ".png": "image/png",
@@ -90,7 +96,7 @@ def ensure_engine(log=print) -> dict[str, Path]:
                 raise MasterError(f"{name} is not downloaded yet and tadamshow.com cannot be reached")
             log(f"downloading the web engine: {name} ...")
             _download(SITE + name, cache / name, log)
-    cur_file.write_text(json.dumps({"pack": pack}) + "\n", encoding="utf-8")
+    cur_file.write_bytes((json.dumps({"pack": pack}) + "\n").encode("utf-8"))      # (bytes: LF on every system)
     return {"js": cache / "index.js", "wasm": cache / "index.wasm", "pack": cache / pack}
 
 
@@ -164,10 +170,56 @@ def _write(target: Path, value: dict) -> None:
     write_json(target, value, indent=1)
 
 
+def adopt_things(root: Path, slug: str, value: dict, adopted: dict) -> dict:
+    """«Локации»: a thing of ANOTHER place or a hand prop put into this one. The engine names such a picture from the
+    set's folder upwards (`../../media/props/case.png`, `../../sets/yard/lamp.png`), while a set's pictures are files
+    of its own folder (`tadam check`, the films). So the picture is copied into sets/<slug>/ and the piece names the
+    copy; a name another picture holds gets a number (`_2`…). The thing keeps what it is called where it comes from (a
+    hand prop's `about` of world.json, the piece's name in its own place) unless the piece has a name already.
+    `adopted`: new path → where it came from. The same rule as the site's master."""
+    pieces = value.get("pieces")
+    if not isinstance(pieces, list):
+        return value
+    world = _obj(root / "world.json") or {}
+    out = []
+    for p in pieces:
+        m = FOREIGN.match(p["image"]) if isinstance(p, dict) and isinstance(p.get("image"), str) else None
+        if not m:
+            out.append(p)
+            continue
+        src_rel = m.group(1)
+        s, prop = THING_OF_SET.match(src_rel), THING_PROP.match(src_rel)
+        src = root / src_rel
+        if not ((s and s.group(1) != slug) or prop) or not src.is_file():
+            raise MasterError(f"{src_rel}: not a picture of another location or a hand prop of this world")
+        called = p.get("name")
+        if not called and prop:
+            about = (world.get("props") or {}).get(src_rel[len("media/"):])
+            called = about.get("about") if isinstance(about, dict) else None
+        if not called and s:
+            there = _obj(root / "sets" / s.group(1) / "set.json") or {}
+            called = next((x.get("name") for x in there.get("pieces") or [] if isinstance(x, dict) and x.get("image") == s.group(2)), None)
+        data = src.read_bytes()
+        for n in range(1, 100):
+            stem = src.stem if n == 1 else f"{src.stem}_{n}"
+            target = root / "sets" / slug / f"{stem}{src.suffix}"
+            # (a picture with tiles beside it is not a thing's: never its name)
+            if (target.is_file() and target.read_bytes() != data) or target.with_name(f"{stem}.tiles.json").exists():
+                continue
+            if not target.is_file():
+                shutil.copy2(src, target)
+            adopted[f"sets/{slug}/{target.name}"] = src_rel
+            out.append({**p, "image": target.name, **({"name": called} if called else {})})
+            break
+        else:
+            raise MasterError(f"{src_rel}: no free name for it in sets/{slug}")
+    return {**value, "pieces": out}
+
+
 def save_files(root: Path, files: dict, keep_old: list | None = None, core: bool = False) -> dict:
     """What the page saved, into the world's folder: only a world's actions and locations' set.json, JSON objects
     (with `core`: the actions into the core library). `keep_old`: «Только для новых» (see the module's doc).
-    {"written": [paths], "kept": {id: version}, "removed": [paths]}."""
+    {"written": [paths], "kept": {id: version}, "removed": [paths], "adopted": {new picture: where from}}."""
     if not isinstance(files, dict) or not files:
         raise MasterError("nothing to save")
     root = root.resolve()
@@ -180,7 +232,9 @@ def save_files(root: Path, files: dict, keep_old: list | None = None, core: bool
 
     def where(path: str) -> Path:
         return lib / path[len("actions/"):] if core and path.startswith("actions/") else root / path
-    out: dict = {"written": [], "kept": {}, "removed": []}
+    out: dict = {"written": [], "kept": {}, "removed": [], "adopted": {}}
+    files = {path: adopt_things(root, path.split("/")[1], value, out["adopted"]) if path.startswith("sets/") else value
+             for path, value in files.items()}
     keep = [] if core else [k for k in (keep_old or []) if isinstance(k, str) and f"actions/{k}.json" in files]
 
     # «Только для новых»: the action as it was, kept as a version, and the episodes calling it renamed onto it

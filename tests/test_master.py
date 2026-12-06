@@ -39,6 +39,35 @@ def test_save_writes_only_what_the_master_may(tmp_path):
             master.save_files(root, bad)
 
 
+def test_a_thing_of_another_place_or_a_hand_prop_becomes_the_places_own(tmp_path):
+    root = _world(tmp_path)
+    (root / "sets" / "yard").mkdir()
+    (root / "media" / "props").mkdir(parents=True)
+    (root / "world.json").write_text(json.dumps({"slug": "w", "title": {"ru": "Мир"}, "props": {"props/case.png": {"about": {"ru": "чемодан", "en": "case"}}}}), encoding="utf-8")
+    (root / "sets" / "yard" / "set.json").write_text(json.dumps({"background": "yard.png", "pieces": [{"id": "lamp", "image": "lamp.png", "name": "фонарь"}, {"id": "desk", "image": "desk.png"}]}), encoding="utf-8")
+    for path, data in [("sets/yard/lamp.png", b"lamp"), ("sets/yard/desk.png", b"yard desk"), ("sets/room/desk.png", b"room desk"), ("media/props/case.png", b"case")]:
+        (root / path).write_bytes(data)
+    saved = {"background": "room.png", "pieces": [
+        {"id": "desk", "image": "desk.png"},
+        {"id": "t1", "image": "../../sets/yard/lamp.png", "rect": [0.1, 0.5, 0.1, 0.2]},
+        {"id": "t2", "image": "../../media/props/case.png", "rect": [0.3, 0.6, 0.1, 0.1]},
+        {"id": "t3", "image": "../../sets/yard/desk.png", "name": "стол со двора"}]}
+    out = master.save_files(root, {"sets/room/set.json": saved})
+    assert out["adopted"] == {"sets/room/lamp.png": "sets/yard/lamp.png", "sets/room/case.png": "media/props/case.png", "sets/room/desk_2.png": "sets/yard/desk.png"}
+    st = json.loads((root / "sets" / "room" / "set.json").read_text(encoding="utf-8"))
+    assert [p["image"] for p in st["pieces"]] == ["desk.png", "lamp.png", "case.png", "desk_2.png"]
+    assert [p.get("name") for p in st["pieces"]] == [None, "фонарь", {"ru": "чемодан", "en": "case"}, "стол со двора"]
+    assert st["pieces"][1]["rect"] == [0.1, 0.5, 0.1, 0.2]
+    assert (root / "sets" / "room" / "lamp.png").read_bytes() == b"lamp" and (root / "sets" / "room" / "desk_2.png").read_bytes() == b"yard desk"
+    assert (root / "sets" / "room" / "desk.png").read_bytes() == b"room desk"            # (the place's own desk is not touched)
+    # saved again as the page has it now: nothing is copied a second time
+    again = master.save_files(root, {"sets/room/set.json": st})
+    assert again["adopted"] == {} and sorted(p.name for p in (root / "sets" / "room").glob("*.png")) == ["case.png", "desk.png", "desk_2.png", "lamp.png"]
+    for bad in ["../../world.json", "../../sets/room/desk.png", "../../sets/yard/nothing.png", "../../../secret.txt", "../../heroes/x/head.png", "../../media/music/a.mp3"]:
+        with pytest.raises(master.MasterError):
+            master.save_files(root, {"sets/room/set.json": {"background": "room.png", "pieces": [{"id": "x", "image": bad}]}})
+
+
 def test_the_server_serves_the_world_its_recipe_and_nothing_outside(tmp_path, monkeypatch):
     root = _world(tmp_path)
     eng = tmp_path / "eng"
