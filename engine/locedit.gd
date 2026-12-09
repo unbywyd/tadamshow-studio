@@ -3,7 +3,7 @@ extends RefCounted
 ##   the whole location as a strip on top of the panel, the camera's window drawn on it: pressed or dragged, the
 ##   camera goes there; «◀ / ▶» turn by 45°, «Полный круг» goes all the way round, the slider is the zoom;
 ##   the location's pieces as buttons: a press chooses one and brings the camera to it;
-##   on the stage: drag a piece to move it, the wheel makes it bigger or smaller, Q / E move it deeper / nearer
+##   on the stage: drag a piece to move it, its corners size it, Q / E move it deeper / nearer
 ##   (behind or in front of the heroes);
 ##   «Сохранить локацию» writes the pieces' places, sizes and depths into the set's set.json (set.json.bak keeps
 ##   the one before); `state.json` says what is chosen (Claude reads it).
@@ -30,6 +30,8 @@ var _pan := false                       # the empty stage being dragged: the cam
 var _pan_m0 := Vector2.ZERO
 var _pan_x0 := 0.0
 const HANDLE := 26.0                    # a corner takes the pointer this near (picture px)
+const MIN_TALL := 20.0                  # a piece is never smaller than this (world px) ...
+const MAX_TALL := 1.4                   # ... nor taller than this many heights of the place
 var _round := 0.0                       # «Полный круг»: seconds left
 var _strip_drag := false
 var _strip_base: Image                   # the location's base picture, small: the strip is drawn from it and the pieces
@@ -48,7 +50,7 @@ func page() -> Control:
 	if loc.is_empty():
 		col.add_child(ws._note("Выберите локацию в строке «Локация» выше: здесь будет она вся и её предметы.", 18))
 		return col
-	col.add_child(ws._help("Вся локация: нажмите или ведите по полосе — камера поедет туда. Предмет на сцене тяните мышью, колесо — крупнее или мельче, Q / E — дальше или ближе (за героем или перед ним).", 16))
+	col.add_child(ws._help("Вся локация: нажмите или ведите по полосе — камера поедет туда. Предмет на сцене тяните мышью, за уголок — крупнее или мельче, Q / E — дальше или ближе (за героем или перед ним).", 16))
 	var bg: String = str(loc.get("scene", {}).get("background", ""))
 	if bg != "":
 		_strip_base = ws._picture_small(ws._scene_file(bg), 2560)     # (from its tiles when it has them)
@@ -295,7 +297,7 @@ func _pick(m: Vector2) -> String:
 	return best
 
 
-## The stage's mouse in this mode: press a piece to choose it and drag it; the wheel sizes it.
+## The stage's mouse in this mode: press a piece to choose it and drag it; the wheel walks along the place.
 func mouse(e: InputEvent, m: Vector2) -> bool:
 	if e is InputEventMouseButton:
 		var b := e as InputEventMouseButton
@@ -308,7 +310,7 @@ func mouse(e: InputEvent, m: Vector2) -> bool:
 					var hr: Rect2 = hn["rect"]
 					var cw: Array = [hr.position, Vector2(hr.end.x, hr.position.y), hr.end, Vector2(hr.position.x, hr.end.y)]
 					_size = {"pid": ws.loc_sel, "anchor": cw[(hi + 2) % 4], "corner": cw[hi], "rect": hr,
-						"scale": (hn["sprite"] as Sprite2D).scale, "spos": (hn["sprite"] as Sprite2D).position, "hpos": (hn["holder"] as Node2D).position}
+						"scale": (hn["sprite"] as Sprite2D).scale, "spos": (hn["sprite"] as Sprite2D).position, "hpos": _rest(hn), "f": 1.0}
 					return true
 				var pid := _pick(m)
 				if pid == "":                            # the empty stage: the camera walks with the pointer
@@ -343,10 +345,9 @@ func mouse(e: InputEvent, m: Vector2) -> bool:
 				_drag = ""
 				return true
 		elif b.pressed and b.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-			if ws.loc_sel != "" and _pick(m) == ws.loc_sel:
-				_scale(1.05 if b.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.05)
-				return true
-			# (the wheel over the place: a step along it)
+			# The wheel is a step along the place, over a piece too. (It sized the chosen piece under the pointer: the
+			# owner, 09.12, walking the place by the wheel, came over the chosen one — it grew with no end, a long spin
+			# made it tens of pictures tall and the page stood still. A piece is sized by its corners, + and −.)
 			_round = 0.0
 			ws.loc_view["x"] = float(ws.loc_view["x"]) + (-1.0 if b.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0) * 90.0 / (ws.camera.zoom * ws.world.x)
 			_aim(0.15)
@@ -358,7 +359,7 @@ func mouse(e: InputEvent, m: Vector2) -> bool:
 			var way: Vector2 = (_size["corner"] as Vector2) - (_size["anchor"] as Vector2)
 			var r0s: Rect2 = _size["rect"]
 			var f: float = (sp - (_size["anchor"] as Vector2)).dot(way) / maxf(way.length_squared(), 1.0)
-			_size_to(clampf(f, 20.0 / maxf(r0s.size.y, 1.0), 1.4 * ws.world.y / maxf(r0s.size.y, 1.0)))
+			_size_to(clampf(f, MIN_TALL / maxf(r0s.size.y, 1.0), MAX_TALL * ws.world.y / maxf(r0s.size.y, 1.0)))
 			return true
 		if _pan:
 			ws.loc_view["x"] = _pan_x0 - (m.x - _pan_m0.x) / (ws.camera.zoom * ws.world.x)
@@ -429,7 +430,10 @@ func _size_to(f: float) -> void:
 	var s: Sprite2D = pn["sprite"]
 	s.scale = (_size["scale"] as Vector2) * f
 	s.position = (_size["spos"] as Vector2) * f
-	(pn["holder"] as Node2D).position = nr.position + ((_size["hpos"] as Vector2) - r0.position) * f
+	_set_rest(pn, nr.position + ((_size["hpos"] as Vector2) - r0.position) * f)
+	if ws.life != null:
+		ws.life.piece_sized(pn, f / float(_size["f"]))
+	_size["f"] = f
 	pn["rect"] = nr
 	(pn["pc"] as Dictionary)["x"] = nr.get_center().x
 	ws._dirty_state = true
@@ -590,12 +594,29 @@ func key(code: int) -> bool:
 	return false
 
 
+## Where a piece's holder RESTS: a cloud that bobs or drifts is put about that place every step (engine/life.gd), so
+## it is moved by moving its rest; a still piece rests where its holder is.
+func _rest(pn: Dictionary) -> Vector2:
+	if ws.life != null:
+		var h: Variant = ws.life.home_of(pn)
+		if h != null:
+			return h
+	return (pn["holder"] as Node2D).position
+
+
+func _set_rest(pn: Dictionary, at: Vector2) -> void:
+	var holder: Node2D = pn["holder"]
+	holder.position += at - _rest(pn)             # (what the bob adds this step stays: no jump)
+	if ws.life != null:
+		ws.life.set_home(pn, at)
+
+
 ## A piece to a new corner (world px): its holder goes with it (a piece life swings or spins keeps its pivot).
 func _move_to(pid: String, corner: Vector2) -> void:
 	var pn: Dictionary = ws._piece_nodes[pid]
 	var r: Rect2 = pn["rect"]
 	var d: Vector2 = corner - r.position
-	(pn["holder"] as Node2D).position += d
+	_set_rest(pn, _rest(pn) + d)
 	r.position = corner
 	pn["rect"] = r
 	(pn["pc"] as Dictionary)["x"] = r.get_center().x
@@ -608,14 +629,20 @@ func _scale(f: float) -> void:
 		return
 	var pn: Dictionary = ws._piece_nodes[pid]
 	var r: Rect2 = pn["rect"]
+	# (never smaller than can be taken by the pointer, never taller than the corners let it be: a key held down or
+	# a button pressed many times stops there)
+	f = clampf(f, MIN_TALL / maxf(r.size.y, 1.0), MAX_TALL * ws.world.y / maxf(r.size.y, 1.0))
+	if is_equal_approx(f, 1.0):
+		return
 	var foot := Vector2(r.get_center().x, r.end.y)
 	var s: Sprite2D = pn["sprite"]
-	var holder: Node2D = pn["holder"]
 	s.scale *= f
 	s.position *= f
 	var nr := Rect2(Vector2(foot.x - r.size.x * f * 0.5, foot.y - r.size.y * f), r.size * f)
 	# (the holder sits where the drawing's corner was, or at a pivot inside it: it keeps its place in the drawing)
-	holder.position = nr.position + (holder.position - r.position) * f
+	_set_rest(pn, nr.position + (_rest(pn) - r.position) * f)
+	if ws.life != null:
+		ws.life.piece_sized(pn, f)
 	pn["rect"] = nr
 	_remember(pid)
 

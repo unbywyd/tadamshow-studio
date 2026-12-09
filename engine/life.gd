@@ -112,6 +112,30 @@ func piece_gone(pc: Dictionary) -> void:
 			(e["node"] as CanvasItem).visible = false
 
 
+## Where a piece RESTS (the workshop's «Локация» mode): what bobs or drifts it puts its holder about that place every
+## step, so a piece moved by hand must be told its new rest — else the hand's frame goes and the picture stays
+## (the owner's cloud, 09.12). null: nothing here moves this piece's holder, it rests where it is.
+func home_of(pc: Dictionary) -> Variant:
+	for e: Dictionary in elements:
+		if e.has("home") and is_same(e.get("piece"), pc) and e["kind"] in ["bob", "drift"]:
+			return e["home"]
+	return null
+
+
+func set_home(pc: Dictionary, at: Vector2) -> void:
+	for e: Dictionary in elements:
+		if e.has("home") and is_same(e.get("piece"), pc):
+			e["home"] = at
+
+
+## A piece sized by hand, `f` times what it was: what lives ON it (a lamp's glow) keeps its place on it and its size.
+func piece_sized(pc: Dictionary, f: float) -> void:
+	for e: Dictionary in elements:
+		if e.get("on") != null and is_same(e["on"], pc) and e.get("node") != null and e.has("local"):
+			e["local"] = (e["local"] as Vector2) * f
+			(e["node"] as Node2D).scale *= f
+
+
 ## One step: everything is a function of the step number.
 func step(n: int) -> void:
 	var t: float = n * DT
