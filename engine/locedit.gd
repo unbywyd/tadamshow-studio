@@ -34,6 +34,7 @@ const MIN_TALL := 20.0                  # a piece is never smaller than this (wo
 const MAX_TALL := 1.4                   # ... nor taller than this many heights of the place
 var _round := 0.0                       # «Полный круг»: seconds left
 var _strip_drag := false
+var _can := {}                          # {the chosen piece: [can go further, can go nearer]} until something is moved
 var _strip_base: Image                   # the location's base picture, small: the strip is drawn from it and the pieces
 
 
@@ -111,8 +112,8 @@ func page() -> Control:
 	col.add_child(_info)
 	var act := HBoxContainer.new()
 	act.add_theme_constant_override("separation", 8)
-	act.add_child(ws._btn("Дальше (Q)", func() -> void: _depth(-0.01)))
-	act.add_child(ws._btn("Ближе (E)", func() -> void: _depth(0.01)))
+	act.add_child(ws._btn("Дальше (Q)", func() -> void: _depth(-1.0)))
+	act.add_child(ws._btn("Ближе (E)", func() -> void: _depth(1.0)))
 	act.add_child(ws._btn("Мельче", func() -> void: _scale(1.0 / 1.06)))
 	act.add_child(ws._btn("Крупнее", func() -> void: _scale(1.06)))
 	col.add_child(act)
@@ -241,7 +242,8 @@ func _def(pid: String) -> Dictionary:
 
 
 ## Its new place and size written as set.json says them (shares of the world), and the depth sorted again.
-func _remember(pid: String, base_share: float = -1.0) -> void:
+func _remember(pid: String, base_share: float = -1.0, bias: Variant = null) -> void:
+	_can = {}
 	var pn: Dictionary = ws._piece_nodes[pid]
 	var r: Rect2 = pn["rect"]
 	var d: Dictionary = _def(pid).duplicate(true)
@@ -249,6 +251,8 @@ func _remember(pid: String, base_share: float = -1.0) -> void:
 	d["rect"] = [snappedf(r.position.x / W.x, 0.00001), snappedf(r.position.y / W.y, 0.00001), snappedf(r.size.x / W.x, 0.00001), snappedf(r.size.y / W.y, 0.00001)]
 	if base_share >= 0.0:
 		d["base"] = snappedf(base_share, 0.0001)
+	if bias != null:
+		d["bias"] = bias
 	_edits()[pid] = d
 	ws._emit("piece", {"location": loc["id"], "piece": pid, "rect": d["rect"], "base": d.get("base", null)})
 	var pc: Dictionary = pn["pc"]
@@ -262,6 +266,7 @@ func _remember(pid: String, base_share: float = -1.0) -> void:
 
 func choose(pid: String, go: bool) -> void:
 	ws.loc_sel = pid
+	_can = {}
 	if _list != null:
 		for b in _list.get_children():
 			(b as Button).set_pressed_no_signal((b as Button).text == pid)
@@ -564,6 +569,7 @@ func remove(pid: String = "") -> void:
 	if ws.life != null:
 		ws.life.piece_gone(pn)
 	ws._piece_nodes.erase(pid)
+	_can = {}
 	_edits().erase(pid)
 	var extra: Array = ws.loc_extra.get(loc["id"], [])
 	if extra.has(pid):
@@ -647,15 +653,114 @@ func _scale(f: float) -> void:
 	_remember(pid)
 
 
-## Deeper (−) or nearer (+): where on the ground it stands, so heroes go in front of it or behind it.
+## Deeper (−) or nearer (+) by ONE STEP OF THE DRAWING ORDER: the chosen piece goes just behind / just in front of
+## the next thing that way which it is drawn over or under (a piece, a hero); with none such, of the next one anywhere.
+## (It was a hundredth of the picture's height a press, on a number that only matters between the ground's far line
+## and its front edge: a stump dropped above that line took thirty presses to pass a tree, twenty of them changing
+## nothing — the owner, 09.12: «я раз 20 нажал уже, но спереди дерева так и не встал».)
 func _depth(by: float) -> void:
 	var pid: String = ws.loc_sel
 	if pid == "" or not ws._piece_nodes.has(pid):
 		return
+	var t: Dictionary = _depth_step(pid, by > 0.0)
+	if t.is_empty():
+		return
+	if t.has("bias"):
+		(ws._piece_nodes[pid]["pc"] as Dictionary)["bias"] = t["bias"]
+	_remember(pid, t["base"], t.get("bias"))
+	ws._place_layers()                             # (the order is the new one at once: the next press goes from it)
+	_can = {}
+
+
+## Whether the chosen piece can go [further, nearer]: there is something that way to go behind / in front of.
+func can_depth(pid: String) -> Array:
+	if pid == "" or not ws._piece_nodes.has(pid):
+		return [false, false]
+	if not _can.has(pid):
+		_can = {pid: [not _depth_step(pid, false).is_empty(), not _depth_step(pid, true).is_empty()]}
+	return _can[pid]
+
+
+## Where the piece must stand to be one step nearer (or further) in the drawing order: {"base": share of the
+## picture's height[, "bias": the order at one depth]}; {} when nothing is left that way.
+func _depth_step(pid: String, nearer: bool) -> Dictionary:
+	var pn: Dictionary = ws._piece_nodes[pid]
+	var pc: Dictionary = pn["pc"]
+	if pc["z"] == -INF:                            # (drawn in front of everyone by the set's own word)
+		return {}
+	var mine: int = (pn["layer"] as CanvasLayer).layer
+	var me := {"rect": pn["rect"], "image": pn["image"]}
+	var others: Array = []                         # {layer, z, bias, rect[, image]}
+	for id: String in ws._piece_nodes:
+		if id == "" or id == pid:
+			continue
+		var on: Dictionary = ws._piece_nodes[id]
+		var oc: Dictionary = on["pc"]
+		if oc["z"] == -INF:
+			continue
+		others.append({"layer": (on["layer"] as CanvasLayer).layer, "z": oc["z"], "bias": float(oc.get("bias", 0.25)), "rect": on["rect"], "image": on["image"]})
+	for a in ws.actors.values():
+		others.append({"layer": (a.layer as CanvasLayer).layer, "z": a.z, "bias": a.bias, "rect": ws._actor_box(a)})
+	# (a piece stands on the ground between its far line and its front edge: a hero come nearer than that edge is
+	# in front of every piece, whatever is pressed — it is not a step to take)
+	var sp = ws.space
+	var zmin := 0.0
+	var zmax: float = sp.depth if sp.has_depth() else 0.0
+	# the next one that way: one it meets on the picture before one it does not, then the nearest in the order
+	var best := {}
+	for c: Dictionary in others:
+		if (c["layer"] > mine) != nearer:
+			continue
+		if (nearer and float(c["z"]) < zmin - 0.01) or (not nearer and float(c["z"]) > zmax + 0.01):
+			continue
+		c["meets"] = _meet(me, c)
+		var better: bool = best.is_empty() or (c["meets"] and not best["meets"])
+		if not better and c["meets"] == best["meets"]:
+			better = c["layer"] < best["layer"] if nearer else c["layer"] > best["layer"]
+		if better:
+			best = c
+	if best.is_empty():
+		return {}
+	var W: Vector2 = ws.world
 	var d: Dictionary = _def(pid)
 	var r: Array = d.get("rect", [0, 0, 0, 0])
-	var base: float = float(d.get("base", float(r[1]) + float(r[3]))) + by
-	_remember(pid, clampf(base, 0.3, 1.2))
+	var out := {"base": float(d.get("base", float(r[1]) + float(r[3])))}
+	if sp.has_depth():
+		# (a place on the ground a little nearer than that thing's; at the ground's front edge or its far line there
+		# is no nearer or further place: there the order at one depth says who is over whom)
+		var y: float = sp.floor_at(float(best["z"])) + (0.002 if nearer else -0.002) * W.y
+		if y > sp.far_y and y < sp.near_y:
+			out["base"] = y / W.y
+			return out
+		# (a little BEYOND the edge: the ground holds it exactly on the edge, at that thing's own depth — set right on
+		# the edge it came out a millionth deeper than a hero standing there, and no order could put it in front)
+		out["base"] = ((sp.near_y + 1.0) if nearer else (sp.far_y - 1.0)) / W.y
+	out["bias"] = snappedf(float(best["bias"]) + (-0.01 if nearer else 0.01), 0.001)
+	return out
+
+
+## Two things are drawn over one another somewhere: their own drawings, not their empty corners (a hero: its box).
+func _meet(a: Dictionary, b: Dictionary) -> bool:
+	var W: Vector2 = ws.world
+	var ar: Rect2 = a["rect"]
+	for dx: float in ([-W.x, 0.0, W.x] if ws.wrap else [0.0]):
+		var br := Rect2((b["rect"] as Rect2).position + Vector2(dx, 0.0), (b["rect"] as Rect2).size)
+		var both: Rect2 = ar.intersection(br)
+		if both.size.x <= 0.0 or both.size.y <= 0.0:
+			continue
+		if a.get("image") == null or b.get("image") == null:
+			return true
+		for iy in 16:
+			for ix in 16:
+				var p: Vector2 = both.position + both.size * Vector2((ix + 0.5) / 16.0, (iy + 0.5) / 16.0)
+				if _inked(a["image"], ar, p) and _inked(b["image"], br, p):
+					return true
+	return false
+
+
+func _inked(img: Image, r: Rect2, p: Vector2) -> bool:
+	var u: Vector2 = (p - r.position) / r.size * Vector2(img.get_size())
+	return img.get_pixelv(Vector2i(clampi(int(u.x), 0, img.get_width() - 1), clampi(int(u.y), 0, img.get_height() - 1))).a >= 0.25
 
 
 # ----------------------------------------------------------------------------- saving
@@ -741,6 +846,8 @@ func save() -> void:
 			p["rect"] = e["rect"]
 			if e.has("base"):
 				p["base"] = e["base"]
+			if e.has("bias"):
+				p["bias"] = e["bias"]
 		kept.append(p)
 	var here: String = str(loc.get("dir", "")) + "/"
 	for pid: String in ws.loc_extra.get(loc["id"], []):

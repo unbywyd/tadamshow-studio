@@ -4825,6 +4825,7 @@ func state() -> Dictionary:
 		var pic: Vector2 = _picture()
 		st["location_picture"] = [pic.x, pic.y]
 		st["location_box"] = _locedit.box_of(loc_sel, pic)
+		st["location_can"] = _locedit.can_depth(loc_sel)     # [further, nearer]: is there anything that way
 		st["location_busy"] = _locedit.busy()
 		st["location_rounding"] = _locedit._round > 0.0
 	return st
