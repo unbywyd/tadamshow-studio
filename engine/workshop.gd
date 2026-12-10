@@ -100,6 +100,7 @@ var _hand_done := false
 static var loc_view := {"x": 0.5, "y": 0.55, "zoom": 1.0}   # «Локация» mode: where the camera looks (shares, times the widest)
 static var loc_sel := ""            # «Локация» mode: the chosen piece
 static var loc_solo := false        # «Локация» mode: the chosen piece is of a group and is taken ALONE (not with its mates)
+static var loc_more: Array = []     # «Локация» mode: more pieces chosen with it (Shift): moved, sized, grouped together
 static var loc_scale := {}          # «Локация» mode: location id -> its size against the heroes (set.json "scale"), as set here
 static var loc_edits := {}          # «Локация» mode: location id -> {piece id -> its set.json piece, moved}, until saved
 static var loc_extra := {}          # «Локация» mode: location id -> [piece id] put in here (their pieces are in loc_edits), in order
@@ -4824,6 +4825,7 @@ func state() -> Dictionary:
 		st["location_pieces"] = pcs
 		st["location_with"] = _locedit._sel()             # (the chosen piece and what goes with it: its group, or itself alone)
 		st["location_solo"] = loc_solo
+		st["location_many"] = _locedit.many()          # (several things chosen with Shift, not one group)
 		st["location_gone"] = loc_gone.get(location, [])
 		# (the chosen piece on the picture, in shares of it: the page's buttons stand by it)
 		var pic: Vector2 = _picture()
@@ -5083,7 +5085,10 @@ func run(line: String) -> void:
 		"lsolo":                       # lsolo:<piece>: a piece of a group chosen ALONE (moved and sized without its mates)
 			_locedit.choose(bits[1] if bits.size() > 1 else "", true, true)
 		"lgroup":                      # lgroup:<piece>,<piece>,…: «Сгруппировать» — these become one layer of the place
-			_locedit.group(Array((bits[1] if bits.size() > 1 else "").split(",", false)))
+			_locedit.group(Array(bits[1].split(",", false)) if bits.size() > 1 and bits[1] != "" else _locedit._sel())   # (none named: what is chosen)
+		"ladd":                        # ladd:<piece>: one more piece into what is chosen, or out of it (Shift)
+			if bits.size() > 1:
+				_locedit.also(bits[1])
 		"lungroup":                    # lungroup[:<piece>]: «Разгруппировать» the group of that piece (none: of the chosen one)
 			_locedit.ungroup(bits[1] if bits.size() > 1 else "")
 		"ldup":                        # ldup: the chosen piece (its whole group) once more beside it
