@@ -79,7 +79,8 @@
                 "read",
                 "wait_ok",
                 "look",
-                "pause"
+                "pause",
+                "react"
               ]
             },
             "text": {
@@ -219,6 +220,17 @@
             "pattern": "^[a-z0-9][a-z0-9_-]{0,47}$"
           },
           "listen": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,47}$"
+            }
+          },
+          "listen_or": {
             "type": "object",
             "propertyNames": {
               "type": "string",

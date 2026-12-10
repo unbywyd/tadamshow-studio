@@ -10,6 +10,7 @@ Exit code of the command: 1 when there is an error. Codes: CODES here and tadam.
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from tadam import resolve, schema, scenecheck, sources, strip, words
@@ -23,6 +24,7 @@ RECORDED = {"read", "pause", "look"}
 COVERS = ("cover.png", "cover.jpg", "cover.jpeg", "cover.webp")      # the server takes any of them at the root
 COVER_EXT = (".png", ".jpg", ".jpeg", ".webp")    # steps a person records on the phone: they need a hint and look marks
 TODO = "TODO"
+GROUP = re.compile(r"[a-z0-9_-]{1,40}")    # set.json pieces[].group: pieces with the same word are one thing
 
 CODES = {
     "json_invalid": ("error", "a JSON file cannot be read"),
@@ -304,6 +306,10 @@ class _Run:
                                             all(isinstance(x, (int, float)) for x in r)):
                     problems.append(f"{key}[{i}].rect must be [x, y, w, h]")
                 files.append((f"{key}[{i}].image", p["image"]))
+                g = p.get("group")
+                if key == "pieces" and g is not None and not (isinstance(g, str) and GROUP.fullmatch(g)):
+                    problems.append(f"{key}[{i}].group must be a word (a-z, 0-9, _ or -, up to 40): "
+                                    f"pieces with the same word are one thing")
                 if "frames" in p and key == "pieces" and is_safe_name(p["image"]):
                     for name in self.frames(sd, p["image"], p["frames"], f"{rel} {key}[{i}]", None):
                         self.add("set_file_missing", f"{rel} {key}[{i}].frames", f"no file sets/{slug}/{name}")

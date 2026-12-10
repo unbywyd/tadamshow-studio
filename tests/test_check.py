@@ -131,6 +131,16 @@ SPOIL = {
 }
 
 
+def test_a_group_of_pieces_is_a_word(world):
+    """set.json pieces[].group: the same word on the pieces that are one thing; anything else is told."""
+    edit(world, "sets/barn/set.json", lambda d: d["pieces"][0].update(group="g_crate"))
+    assert not [i for i in check.check_world(world) if i.code == "set_invalid"]
+    for bad in ("Стол и лампа", "", 7, ["g_crate"]):
+        edit(world, "sets/barn/set.json", lambda d: d["pieces"][0].update(group=bad))
+        found = [i for i in check.check_world(world) if i.code == "set_invalid"]
+        assert len(found) == 1 and "pieces[0].group" in found[0].message, (bad, found)
+
+
 def test_fixture_world_is_clean(world):
     found = check.check_world(world)
     assert found == [], [i.as_dict() for i in found]

@@ -99,6 +99,7 @@ static var hand_layer: Dictionary = {}       # hero -> arm -> "over" / "under" (
 var _hand_done := false
 static var loc_view := {"x": 0.5, "y": 0.55, "zoom": 1.0}   # «Локация» mode: where the camera looks (shares, times the widest)
 static var loc_sel := ""            # «Локация» mode: the chosen piece
+static var loc_solo := false        # «Локация» mode: the chosen piece is of a group and is taken ALONE (not with its mates)
 static var loc_scale := {}          # «Локация» mode: location id -> its size against the heroes (set.json "scale"), as set here
 static var loc_edits := {}          # «Локация» mode: location id -> {piece id -> its set.json piece, moved}, until saved
 static var loc_extra := {}          # «Локация» mode: location id -> [piece id] put in here (their pieces are in loc_edits), in order
@@ -4818,8 +4819,11 @@ func state() -> Dictionary:
 				continue
 			var r: Rect2 = _piece_nodes[pid]["rect"]
 			pcs.append({"id": pid, "rect": [snappedf(r.position.x / world.x, 0.00001), snappedf(r.position.y / world.y, 0.00001), snappedf(r.size.x / world.x, 0.00001), snappedf(r.size.y / world.y, 0.00001)],
-				"file": _locedit.file_of(pid), "put": put.has(pid)})
+				"file": _locedit.file_of(pid), "put": put.has(pid), "group": _locedit.group_of(pid),
+				"layer": (_piece_nodes[pid]["layer"] as CanvasLayer).layer, "front": (_piece_nodes[pid]["pc"] as Dictionary)["z"] == -INF})
 		st["location_pieces"] = pcs
+		st["location_with"] = _locedit._sel()             # (the chosen piece and what goes with it: its group, or itself alone)
+		st["location_solo"] = loc_solo
 		st["location_gone"] = loc_gone.get(location, [])
 		# (the chosen piece on the picture, in shares of it: the page's buttons stand by it)
 		var pic: Vector2 = _picture()
@@ -5076,16 +5080,25 @@ func run(line: String) -> void:
 			_apply_pose()
 		"lsel":                        # lsel:<piece>: choose a piece of the location (the camera goes to it); lsel: none
 			_locedit.choose(bits[1] if bits.size() > 1 else "", true)
+		"lsolo":                       # lsolo:<piece>: a piece of a group chosen ALONE (moved and sized without its mates)
+			_locedit.choose(bits[1] if bits.size() > 1 else "", true, true)
+		"lgroup":                      # lgroup:<piece>,<piece>,…: «Сгруппировать» — these become one layer of the place
+			_locedit.group(Array((bits[1] if bits.size() > 1 else "").split(",", false)))
+		"lungroup":                    # lungroup[:<piece>]: «Разгруппировать» the group of that piece (none: of the chosen one)
+			_locedit.ungroup(bits[1] if bits.size() > 1 else "")
+		"ldup":                        # ldup: the chosen piece (its whole group) once more beside it
+			_locedit.dup()
 		"ldrop":                       # ldrop:<u>:<v>:<file>: a thing of the rubric put in, its foot at that spot of the
 			if bits.size() > 3:             # picture (shares of it); <file> from the world's root: sets/barn/hay.png
 				var dp: Vector2 = _picture()
 				_locedit.add(":".join(bits.slice(3)), Vector2(float(bits[1]) * dp.x, float(bits[2]) * dp.y))
 		"ldel":                        # ldel[:<piece>]: that piece (none: the chosen one) taken away
 			_locedit.remove(bits[1] if bits.size() > 1 else "")
-		"lmove":                       # lmove:<dx>:<dy>: the chosen piece moved (world px)
+		"lmove":                       # lmove:<dx>:<dy>: the chosen piece (its group) moved (world px)
 			var pn: Dictionary = _piece_nodes[loc_sel]
-			_locedit._move_to(loc_sel, (pn["rect"] as Rect2).position + Vector2(float(bits[1]), float(bits[2])))
-			_locedit._remember(loc_sel)
+			_locedit._move_sel(loc_sel, (pn["rect"] as Rect2).position + Vector2(float(bits[1]), float(bits[2])))
+			for mid: String in _locedit._sel():
+				_locedit._remember(mid)
 		"lscale":                      # lscale:<f>: the chosen piece bigger / smaller
 			_locedit._scale(float(bits[1]))
 		"lcam":                        # lcam:<x share>[:<zoom>]: the camera there at once

@@ -83,6 +83,13 @@ kit.json:
   `width` (share of the picture); `on`: stands on another piece's top (`surface`: how far down that piece its top is).
 - Keep 2–5 pieces; leave the middle free for the heroes.
 - `set.json` may also have `points` (named places: `{"door": {"x": 0.8, "y": 0.9}}`) that shots use with `at`.
+- Pieces that are ONE thing (a desk with the lamp and the typewriter on it) carry the same word in `"group"`
+  (`"group": "g_desk"`, a-z 0-9 `_` `-`). A group is one layer: it is drawn together at the depth of the nearest
+  of its pieces, so a hero never stands between the desk and its lamp; among themselves the pieces keep the order
+  of their `bias` (the bigger is drawn first). In the master's «Локации» the tab «Слои» lists the place's layers
+  front to back: mark several and press «Сгруппировать»; a press on the stage then takes the whole group (moved,
+  sized, sent nearer or farther, copied and removed as one), a row inside the group takes one piece alone;
+  «Разгруппировать» sets them free. On the site a group is one line of a shot's «Предметы в кадре».
 
 **A living set** (free, no pictures painted): `set.json` → `"life"`, a list of ready behaviours on its pieces and
 places (shares of the picture). The engine runs them the same in every film:

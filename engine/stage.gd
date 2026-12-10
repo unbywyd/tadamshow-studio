@@ -272,6 +272,7 @@ var items: Items = null
 var space: Space
 var points: Dictionary = {}           # name -> {x, y, ...} (shares of the stage, on the ground)
 var pieces: Array = []                # [{id, layer, z}]
+var _grouped := false                 # some pieces are grouped ("group" in set.json): _group_pieces before the order
 var _piece_nodes: Dictionary = {}     # piece id -> {holder, sprite, rect} (engine/life.gd moves them)
 var _reels: Array = []                # set pieces whose drawing is frames (engine/frames.gd)
 var life: Life                        # the living background
@@ -2081,7 +2082,12 @@ func _add_piece(pd: Dictionary) -> void:
 	var z: float = -INF if pd.get("front", false) else space.ground_of(Vector2(rect.get_center().x, base)).y
 	# "bias": the order among things at the SAME depth (less = in front): a lamp on a desk shares the desk's depth
 	# and is drawn over it, so a hero is either in front of the desk and all on it, or behind them all
-	pieces.append({"id": pd.get("id", ""), "layer": layer, "z": z, "bias": float(pd.get("bias", 0.25)), "x": rect.get_center().x})
+	# "group": the same word on several pieces makes them ONE layer of the place (a desk and all that stands on it):
+	# see _group_pieces. "own_z" is the piece's own depth, "z" the one it is drawn at (its group's).
+	pieces.append({"id": pd.get("id", ""), "layer": layer, "z": z, "own_z": z, "bias": float(pd.get("bias", 0.25)), "x": rect.get_center().x,
+		"group": str(pd.get("group", "")), "idx": pieces.size()})
+	if str(pd.get("group", "")) != "":
+		_grouped = true
 	_piece_nodes[pd.get("id", "")] = {"holder": holder, "sprite": s, "rect": rect, "image": image, "layer": layer, "pc": pieces[-1]}
 	# "frames": the piece's drawing is several, shown in turn (a flame, a flag: engine/frames.gd)
 	var reel: Variant = Frames.reel(s, _scene_file(pd["image"]), image, pd.get("frames"))
@@ -2090,9 +2096,41 @@ func _add_piece(pd: Dictionary) -> void:
 		_piece_nodes[pd.get("id", "")]["reel"] = reel
 
 
+## GROUPS OF PIECES (set.json: "group": "<word>" on each of them): a desk, its lamp, its typewriter, its papers are one
+## layer of the place. They all stand at the depth of the nearest of them (so the camera slides them as one thing and
+## a hero is in front of them all or behind them all), and they are drawn one after another, nothing between them:
+## among themselves by their own "bias" (less = in front), then by their order in set.json.
+func _group_pieces() -> void:
+	var g := {}                            # group -> [z, bias, the first of them in set.json]
+	for pc: Dictionary in pieces:
+		var gid: String = str(pc.get("group", ""))
+		if gid == "":
+			continue
+		var z: float = pc.get("own_z", pc["z"])
+		if not g.has(gid):
+			g[gid] = [z, float(pc.get("bias", 0.25)), int(pc.get("idx", 0))]
+		else:
+			var e: Array = g[gid]
+			e[0] = minf(float(e[0]), z)
+			e[1] = maxf(float(e[1]), float(pc.get("bias", 0.25)))
+			e[2] = mini(int(e[2]), int(pc.get("idx", 0)))
+	for pc: Dictionary in pieces:
+		if not pc.has("own_z"):
+			continue
+		var gid: String = str(pc.get("group", ""))
+		if gid == "":
+			pc["z"] = pc["own_z"]
+			pc.erase("of")
+		else:
+			pc["z"] = g[gid][0]
+			pc["of"] = [g[gid][1], g[gid][2]]
+
+
 ## Each layer gets its depth's transform and its place in the drawing order (deeper first). At the same depth a
 ## hero is in front of a thing on the floor (the thing is at its feet) and of a set piece.
 func _place_layers() -> void:
+	if _grouped:
+		_group_pieces()
 	var cam: Transform2D = camera.transform()
 	_back.transform = cam * _slide(_back_scale())
 	var order: Array = []                  # [z, bias, layer]
@@ -2126,12 +2164,21 @@ func _place_layers() -> void:
 	for pc: Dictionary in pieces:
 		var sp: float = _piece_scale(pc)
 		(pc["layer"] as CanvasLayer).transform = cam * _slide(sp) * (_round_to(float(pc["x"])) if pc.has("x") else Transform2D.IDENTITY)
-		order.append([pc["z"], float(pc.get("bias", 0.25)), pc["layer"]])
+		# (a piece of a group goes by its group's place in the order, then by its own among its mates)
+		var own_bias: float = float(pc.get("bias", 0.25))
+		var of: Array = pc.get("of", [own_bias, int(pc.get("idx", 0))])
+		order.append([pc["z"], float(of[0]), pc["layer"], int(of[1]), own_bias, int(pc.get("idx", 0))])
 		dof.append([pc["layer"], sp])
 	order.sort_custom(func(x: Array, y: Array) -> bool:
 		if x[0] != y[0]:
 			return x[0] > y[0]
-		return x[1] > y[1])
+		if x[1] != y[1] or x.size() < 6 or y.size() < 6:
+			return x[1] > y[1]
+		if x[3] != y[3]:
+			return x[3] < y[3]
+		if x[4] != y[4]:
+			return x[4] > y[4]
+		return x[5] < y[5])
 	for i in order.size():
 		(order[i][2] as CanvasLayer).layer = -90 + i
 	if focus != null and focus.on:

@@ -257,15 +257,19 @@ func _remember(pid: String, base_share: float = -1.0, bias: Variant = null) -> v
 	ws._emit("piece", {"location": loc["id"], "piece": pid, "rect": d["rect"], "base": d.get("base", null)})
 	var pc: Dictionary = pn["pc"]
 	pc["x"] = r.get_center().x
-	if pc["z"] != -INF:
+	pc["group"] = str(d.get("group", ""))
+	if pc.get("own_z", pc["z"]) != -INF:
 		var base: float = W.y * float(d.get("base", float(d["rect"][1]) + float(d["rect"][3])))
-		pc["z"] = ws.space.ground_of(Vector2(r.get_center().x, base)).y
+		pc["own_z"] = ws.space.ground_of(Vector2(r.get_center().x, base)).y
+		pc["z"] = pc["own_z"]                      # (of a group: the stage puts it at its group's depth, _group_pieces)
 	_show_info()
 	_draw_strip()
 
 
-func choose(pid: String, go: bool) -> void:
+## `solo`: a piece of a group chosen ALONE (in the list of layers): it is moved and sized by itself, its mates stay.
+func choose(pid: String, go: bool, solo := false) -> void:
 	ws.loc_sel = pid
+	ws.loc_solo = solo and pid != "" and group_of(pid) != ""
 	_can = {}
 	if _list != null:
 		for b in _list.get_children():
@@ -310,12 +314,17 @@ func mouse(e: InputEvent, m: Vector2) -> bool:
 		if b.button_index == MOUSE_BUTTON_LEFT:
 			if b.pressed:
 				var hi := _handle_at(m)
-				if hi >= 0:                              # a corner of the chosen piece: its size
-					var hn: Dictionary = ws._piece_nodes[ws.loc_sel]
-					var hr: Rect2 = hn["rect"]
+				if hi >= 0:                              # a corner of the chosen piece (of its whole group): the size
+					var ids: Array = _sel()
+					var hr: Rect2 = _union(ids)
 					var cw: Array = [hr.position, Vector2(hr.end.x, hr.position.y), hr.end, Vector2(hr.position.x, hr.end.y)]
-					_size = {"pid": ws.loc_sel, "anchor": cw[(hi + 2) % 4], "corner": cw[hi], "rect": hr,
-						"scale": (hn["sprite"] as Sprite2D).scale, "spos": (hn["sprite"] as Sprite2D).position, "hpos": _rest(hn), "f": 1.0}
+					var parts := {}
+					var low := INF
+					for id: String in ids:
+						var hn: Dictionary = ws._piece_nodes[id]
+						parts[id] = {"rect": hn["rect"], "scale": (hn["sprite"] as Sprite2D).scale, "spos": (hn["sprite"] as Sprite2D).position, "hpos": _rest(hn)}
+						low = minf(low, (hn["rect"] as Rect2).size.y)
+					_size = {"pid": ws.loc_sel, "anchor": cw[(hi + 2) % 4], "corner": cw[hi], "rect": hr, "parts": parts, "low": low, "f": 1.0}
 					return true
 				var pid := _pick(m)
 				if pid == "":                            # the empty stage: the camera walks with the pointer
@@ -324,20 +333,24 @@ func mouse(e: InputEvent, m: Vector2) -> bool:
 					_pan_x0 = float(ws.loc_view["x"])
 					_round = 0.0
 					return true
-				choose(pid, false)
+				choose(pid, false, ws.loc_solo and pid == ws.loc_sel)   # (one taken alone in the list stays alone)
 				var pn: Dictionary = ws._piece_nodes[pid]
 				_drag = pid
 				_drag_off = ((pn["layer"] as CanvasLayer).transform.affine_inverse() * m) - (pn["rect"] as Rect2).position
 				_drag_y0 = (pn["rect"] as Rect2).position.y
 				return true
 			if not _size.is_empty():
-				var sid: String = _size["pid"]
-				if ws._piece_nodes.has(sid):
-					# (its depth goes with its foot: sized from a top corner it stands where it stood)
-					var d0: Dictionary = _def(sid)
-					var r0: Array = d0.get("rect", [0, 0, 0, 0])
-					var grown: float = ((ws._piece_nodes[sid]["rect"] as Rect2).end.y - (_size["rect"] as Rect2).end.y) / ws.world.y
-					_remember(sid, clampf(float(d0.get("base", float(r0[1]) + float(r0[3]))) + grown, 0.3, 1.2))
+				var done: Array = []
+				for sid: String in (_size["parts"] as Dictionary):
+					if ws._piece_nodes.has(sid):
+						done.append(sid)
+				if not done.is_empty():
+					# (the depth goes with the foot: sized from a top corner it stands where it stood)
+					var grown: float = (_union(done).end.y - (_size["rect"] as Rect2).end.y) / ws.world.y
+					for sid: String in done:
+						var d0: Dictionary = _def(sid)
+						var r0: Array = d0.get("rect", [0, 0, 0, 0])
+						_remember(sid, clampf(float(d0.get("base", float(r0[1]) + float(r0[3]))) + grown, 0.3, 1.2))
 				_size = {}
 				return true
 			if _pan:
@@ -364,7 +377,7 @@ func mouse(e: InputEvent, m: Vector2) -> bool:
 			var way: Vector2 = (_size["corner"] as Vector2) - (_size["anchor"] as Vector2)
 			var r0s: Rect2 = _size["rect"]
 			var f: float = (sp - (_size["anchor"] as Vector2)).dot(way) / maxf(way.length_squared(), 1.0)
-			_size_to(clampf(f, MIN_TALL / maxf(r0s.size.y, 1.0), MAX_TALL * ws.world.y / maxf(r0s.size.y, 1.0)))
+			_size_to(clampf(f, MIN_TALL / maxf(float(_size["low"]), 1.0), MAX_TALL * ws.world.y / maxf(r0s.size.y, 1.0)))
 			return true
 		if _pan:
 			ws.loc_view["x"] = _pan_x0 - (m.x - _pan_m0.x) / (ws.camera.zoom * ws.world.x)
@@ -373,7 +386,7 @@ func mouse(e: InputEvent, m: Vector2) -> bool:
 		if _drag != "":
 			var pn: Dictionary = ws._piece_nodes[_drag]
 			var p: Vector2 = (pn["layer"] as CanvasLayer).transform.affine_inverse() * m
-			_move_to(_drag, p - _drag_off)
+			_move_sel(_drag, p - _drag_off)
 			return true
 	return false
 
@@ -392,22 +405,23 @@ func _drop(pid: String) -> void:
 	if ws.wrap:                                    # (a ring: its place counted round once)
 		var cx: float = fposmod(r.get_center().x, ws.world.x)
 		if absf(cx - r.get_center().x) > 0.5:
-			_move_to(pid, Vector2(cx - r.size.x * 0.5, r.position.y))
+			_move_sel(pid, Vector2(cx - r.size.x * 0.5, r.position.y))
 			r = pn["rect"]
-	var d: Dictionary = _def(pid)
-	var dr: Array = d.get("rect", [0, 0, 0, 0])
 	var dy: float = (r.position.y - _drag_y0) / ws.world.y
-	if absf(dy) < 0.0005 or bool(d.get("front", false)):
-		_remember(pid)
-	else:
-		_remember(pid, clampf(float(d.get("base", float(dr[1]) + float(dr[3]))) + dy, 0.3, 1.2))
+	for id: String in _with(pid):
+		var d: Dictionary = _def(id)
+		var dr: Array = d.get("rect", [0, 0, 0, 0])
+		if absf(dy) < 0.0005 or bool(d.get("front", false)):
+			_remember(id)
+		else:
+			_remember(id, clampf(float(d.get("base", float(dr[1]) + float(dr[3]))) + dy, 0.3, 1.2))
 
 
 ## The corners of a piece on the picture (px), from its top left round by the clock.
 func _corners(pid: String) -> PackedVector2Array:
 	var pn: Dictionary = ws._piece_nodes[pid]
 	var t: Transform2D = (pn["layer"] as CanvasLayer).transform
-	var r: Rect2 = pn["rect"]
+	var r: Rect2 = _union(_with(pid))              # (with its group: they stand at one depth, one layer's frame)
 	return PackedVector2Array([t * r.position, t * Vector2(r.end.x, r.position.y), t * r.end, t * Vector2(r.position.x, r.end.y)])
 
 
@@ -428,19 +442,23 @@ func _handle_at(m: Vector2) -> int:
 
 ## The piece whose corner is held, `f` times the size it had when taken: the opposite corner stays.
 func _size_to(f: float) -> void:
-	var pn: Dictionary = ws._piece_nodes[_size["pid"]]
-	var r0: Rect2 = _size["rect"]
 	var anchor: Vector2 = _size["anchor"]
-	var nr := Rect2(anchor + (r0.position - anchor) * f, r0.size * f)
-	var s: Sprite2D = pn["sprite"]
-	s.scale = (_size["scale"] as Vector2) * f
-	s.position = (_size["spos"] as Vector2) * f
-	_set_rest(pn, nr.position + ((_size["hpos"] as Vector2) - r0.position) * f)
-	if ws.life != null:
-		ws.life.piece_sized(pn, f / float(_size["f"]))
+	for id: String in (_size["parts"] as Dictionary):
+		if not ws._piece_nodes.has(id):
+			continue
+		var pn: Dictionary = ws._piece_nodes[id]
+		var part: Dictionary = _size["parts"][id]
+		var r0: Rect2 = part["rect"]
+		var nr := Rect2(anchor + (r0.position - anchor) * f, r0.size * f)
+		var s: Sprite2D = pn["sprite"]
+		s.scale = (part["scale"] as Vector2) * f
+		s.position = (part["spos"] as Vector2) * f
+		_set_rest(pn, nr.position + ((part["hpos"] as Vector2) - r0.position) * f)
+		if ws.life != null:
+			ws.life.piece_sized(pn, f / float(_size["f"]))
+		pn["rect"] = nr
+		(pn["pc"] as Dictionary)["x"] = nr.get_center().x
 	_size["f"] = f
-	pn["rect"] = nr
-	(pn["pc"] as Dictionary)["x"] = nr.get_center().x
 	ws._dirty_state = true
 
 
@@ -560,8 +578,12 @@ func add(file: String, m: Vector2) -> String:
 ## A piece taken away (none named: the chosen one). One put in here and not saved is simply gone; one of the set's own
 ## is gone from the set when the location is saved.
 func remove(pid: String = "") -> void:
-	if pid == "":
-		pid = ws.loc_sel
+	for id: String in ([pid] if pid != "" else _sel()):
+		_remove_one(id)
+	_lone_groups()
+
+
+func _remove_one(pid: String) -> void:
 	if pid == "" or not ws._piece_nodes.has(pid):
 		return
 	var pn: Dictionary = ws._piece_nodes[pid]
@@ -582,6 +604,7 @@ func remove(pid: String = "") -> void:
 		_drag = ""
 	if ws.loc_sel == pid:
 		ws.loc_sel = ""
+		ws.loc_solo = false
 	if _list != null:
 		_fill_list()
 	_show_info()
@@ -598,6 +621,226 @@ func key(code: int) -> bool:
 		_depth(0.01)
 		return true
 	return false
+
+
+# ----------------------------------------------------------------------------- groups
+
+## The group a piece is of ("" none): set.json "group", the same word on each of its pieces.
+func group_of(pid: String) -> String:
+	return str(_def(pid).get("group", ""))
+
+
+## A piece with its mates: every piece of its group that stands here, or itself alone.
+func mates(pid: String) -> Array:
+	var gid := group_of(pid)
+	if gid == "":
+		return [pid]
+	var out: Array = []
+	for id: String in ws._piece_nodes:
+		if id != "" and group_of(id) == gid:
+			out.append(id)
+	if not out.has(pid):
+		out.append(pid)
+	return out
+
+
+## What the hand works on: the chosen piece with its group, or alone when it was taken alone ([] nothing chosen).
+func _sel() -> Array:
+	var pid: String = ws.loc_sel
+	if pid == "" or not ws._piece_nodes.has(pid):
+		return []
+	return _with(pid)
+
+
+## A piece with what goes with it NOW: its group, unless it is the chosen one taken alone.
+func _with(pid: String) -> Array:
+	if pid == ws.loc_sel and ws.loc_solo:
+		return [pid]
+	var out: Array = []
+	for id: String in mates(pid):
+		if ws._piece_nodes.has(id):
+			out.append(id)
+	return out
+
+
+## The box round several pieces (world px).
+func _union(ids: Array) -> Rect2:
+	var r := Rect2()
+	var first := true
+	for id: String in ids:
+		if not ws._piece_nodes.has(id):
+			continue
+		var pr: Rect2 = ws._piece_nodes[id]["rect"]
+		r = pr if first else r.merge(pr)
+		first = false
+	return r
+
+
+## A piece to a new corner and its mates by the same step.
+func _move_sel(pid: String, corner: Vector2) -> void:
+	var d: Vector2 = corner - (ws._piece_nodes[pid]["rect"] as Rect2).position
+	for id: String in _with(pid):
+		_move_to(id, (ws._piece_nodes[id]["rect"] as Rect2).position + d)
+
+
+## The pieces of the place as they are drawn now, the nearest first: [{id, group, layer}] (the page's list of layers).
+func layers() -> Array:
+	var out: Array = []
+	for id: String in ws._piece_nodes:
+		if id == "":
+			continue
+		out.append({"id": id, "group": group_of(id), "layer": (ws._piece_nodes[id]["layer"] as CanvasLayer).layer})
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["layer"]) > int(b["layer"]))
+	return out
+
+
+## «Сгруппировать»: these pieces become ONE layer of the place. They all take the depth of the one standing nearest
+## (the desk under the lamp) and keep, among themselves, the order they are drawn in now. A piece of another group
+## leaves it for this one. The group is named after the biggest of them (the desk, not the lamp on it).
+func group(ids: Array) -> void:
+	var order: Array = []                          # [layer, id]: as drawn now, the furthest first
+	for id: Variant in ids:
+		var sid := str(id)
+		if sid == "" or not ws._piece_nodes.has(sid) or (ws._piece_nodes[sid]["pc"] as Dictionary)["z"] == -INF:
+			continue
+		if order.any(func(o: Array) -> bool: return o[1] == sid):
+			continue
+		order.append([(ws._piece_nodes[sid]["layer"] as CanvasLayer).layer, sid])
+	if order.size() < 2:
+		ws._say("Группа — это два предмета и больше: отметьте их в списке слоёв.")
+		return
+	order.sort_custom(func(a: Array, b: Array) -> bool: return int(a[0]) < int(b[0]))
+	var foot := ""                                 # (the biggest of them: the group goes by its name)
+	var foot_area := -INF
+	var foot_base := -INF                          # (where the nearest of them stands)
+	for o: Array in order:
+		var d: Dictionary = _def(o[1])
+		var r: Array = d.get("rect", [0, 0, 0, 0])
+		var base: float = float(d.get("base", float(r[1]) + float(r[3])))
+		foot_base = maxf(foot_base, base)
+		var area: float = (ws._piece_nodes[o[1]]["rect"] as Rect2).get_area()
+		if area > foot_area:
+			foot_area = area
+			foot = o[1]
+	var gid := _new_group("g_" + foot, order.map(func(o: Array) -> String: return o[1]))
+	var first: float = float((ws._piece_nodes[foot]["pc"] as Dictionary).get("bias", 0.25))
+	for i in order.size():
+		var sid: String = order[i][1]
+		var d2: Dictionary = _def(sid).duplicate(true)
+		d2["group"] = gid
+		_edits()[sid] = d2
+		var b: float = snappedf(maxf(first - 0.01 * i, 0.02), 0.001)
+		(ws._piece_nodes[sid]["pc"] as Dictionary)["bias"] = b
+		_remember(sid, foot_base, b)
+	ws._grouped = true
+	_lone_groups()
+	ws._place_layers()
+	choose(foot, false)
+	ws._log("location", "в «%s» сгруппированы предметы: %s" % [str(loc.get("title", loc["id"])), ", ".join(order.map(func(o: Array) -> String: return o[1]))])
+
+
+## «Разгруппировать»: the pieces of that piece's group are each their own again (they stand as they stood).
+func ungroup(pid: String = "") -> void:
+	if pid == "":
+		pid = ws.loc_sel
+	if pid == "" or group_of(pid) == "":
+		return
+	for id: String in mates(pid):
+		_leave(id)
+	ws.loc_solo = false
+	ws._place_layers()
+	_can = {}
+	ws._dirty_state = true
+	ws._log("location", "в «%s» группа предмета «%s» разобрана" % [str(loc.get("title", loc["id"])), pid])
+
+
+func _leave(pid: String) -> void:
+	var d: Dictionary = _def(pid).duplicate(true)
+	d["group"] = ""                                # ("" and not gone: saving takes the word out of set.json)
+	_edits()[pid] = d
+	if ws._piece_nodes.has(pid):
+		(ws._piece_nodes[pid]["pc"] as Dictionary)["group"] = ""
+
+
+## A group left with one piece is no group.
+func _lone_groups() -> void:
+	var n := {}
+	for id: String in ws._piece_nodes:
+		var gid := group_of(id) if id != "" else ""
+		if gid != "":
+			n[gid] = (n.get(gid, []) as Array) + [id]
+	for gid: String in n:
+		if (n[gid] as Array).size() < 2:
+			_leave(n[gid][0])
+
+
+## A word for a new group, not one of a group that stands here made of other pieces.
+func _new_group(stem: String, of: Array) -> String:
+	var taken := {}
+	for id: String in ws._piece_nodes:
+		if id != "" and not of.has(id) and group_of(id) != "":
+			taken[group_of(id)] = true
+	if not taken.has(stem):
+		return stem
+	var k := 2
+	while taken.has("%s_%d" % [stem, k]):
+		k += 1
+	return "%s_%d" % [stem, k]
+
+
+## «Ещё один такой же»: the chosen piece (its whole group) once more beside it, the same size; the copy is the chosen
+## one. A group's copy is a group of its own.
+func dup() -> void:
+	var ids: Array = _sel()
+	if ids.is_empty() or loc.is_empty():
+		return
+	var W: Vector2 = ws.world
+	var u: Rect2 = _union(ids)
+	var by: float = snappedf((u.size.x * 1.1 + 0.01 * W.x) / W.x, 0.00001)
+	var made: Array = []
+	var new_ids := {}
+	# (in the order they are drawn: among themselves the copies stand as the originals do)
+	var sorted: Array = ids.duplicate()
+	sorted.sort_custom(func(a: String, b: String) -> bool: return (ws._piece_nodes[a]["layer"] as CanvasLayer).layer < (ws._piece_nodes[b]["layer"] as CanvasLayer).layer)
+	for id: String in sorted:
+		var file: String = file_of(id)
+		if file == "":
+			continue
+		var d: Dictionary = _def(id).duplicate(true)
+		var r: Array = d.get("rect", [0, 0, 0, 0])
+		var nid := _new_id(file.get_file().get_basename())
+		d["id"] = nid
+		d["image"] = _root().path_join(file)
+		d["rect"] = [snappedf(float(r[0]) + by, 0.00001), r[1], r[2], r[3]]
+		if not d.has("base"):
+			d["base"] = snappedf(float(r[1]) + float(r[3]), 0.0001)
+		d.erase("under")                           # (the clean background under the original is the original's)
+		d["group"] = ""
+		_edits()[nid] = d
+		if not ws.loc_extra.has(loc["id"]):
+			ws.loc_extra[loc["id"]] = []
+		(ws.loc_extra[loc["id"]] as Array).append(nid)
+		ws._add_piece(d)
+		if not ws._piece_nodes.has(nid):
+			_edits().erase(nid)
+			(ws.loc_extra[loc["id"]] as Array).erase(nid)
+			continue
+		made.append(nid)
+		new_ids[id] = nid
+	if made.is_empty():
+		return
+	if made.size() > 1 and not ws.loc_solo:
+		var gid := _new_group("g_" + str(new_ids.get(ws.loc_sel, made[0])), made)
+		for nid: String in made:
+			(_edits()[nid] as Dictionary)["group"] = gid
+			(ws._piece_nodes[nid]["pc"] as Dictionary)["group"] = gid
+		ws._grouped = true
+	ws._place_layers()
+	choose(str(new_ids.get(ws.loc_sel, made[0])), true)
+	if _list != null:
+		_fill_list()
+	_draw_strip()
+	ws._log("location", "в «%s» поставлена копия: %s" % [str(loc.get("title", loc["id"])), ", ".join(made)])
 
 
 ## Where a piece's holder RESTS: a cloud that bobs or drifts is put about that place every step (engine/life.gd), so
@@ -630,27 +873,32 @@ func _move_to(pid: String, corner: Vector2) -> void:
 
 ## Bigger or smaller by `f`, standing where it stands (the middle of its foot stays).
 func _scale(f: float) -> void:
-	var pid: String = ws.loc_sel
-	if pid == "" or not ws._piece_nodes.has(pid):
+	var ids: Array = _sel()
+	if ids.is_empty():
 		return
-	var pn: Dictionary = ws._piece_nodes[pid]
-	var r: Rect2 = pn["rect"]
+	var r: Rect2 = _union(ids)
+	var low := INF
+	for id: String in ids:
+		low = minf(low, (ws._piece_nodes[id]["rect"] as Rect2).size.y)
 	# (never smaller than can be taken by the pointer, never taller than the corners let it be: a key held down or
 	# a button pressed many times stops there)
-	f = clampf(f, MIN_TALL / maxf(r.size.y, 1.0), MAX_TALL * ws.world.y / maxf(r.size.y, 1.0))
+	f = clampf(f, MIN_TALL / maxf(low, 1.0), MAX_TALL * ws.world.y / maxf(r.size.y, 1.0))
 	if is_equal_approx(f, 1.0):
 		return
 	var foot := Vector2(r.get_center().x, r.end.y)
-	var s: Sprite2D = pn["sprite"]
-	s.scale *= f
-	s.position *= f
-	var nr := Rect2(Vector2(foot.x - r.size.x * f * 0.5, foot.y - r.size.y * f), r.size * f)
-	# (the holder sits where the drawing's corner was, or at a pivot inside it: it keeps its place in the drawing)
-	_set_rest(pn, nr.position + (_rest(pn) - r.position) * f)
-	if ws.life != null:
-		ws.life.piece_sized(pn, f)
-	pn["rect"] = nr
-	_remember(pid)
+	for id: String in ids:
+		var pn: Dictionary = ws._piece_nodes[id]
+		var pr: Rect2 = pn["rect"]
+		var s: Sprite2D = pn["sprite"]
+		s.scale *= f
+		s.position *= f
+		var nr := Rect2(foot + (pr.position - foot) * f, pr.size * f)
+		# (the holder sits where the drawing's corner was, or at a pivot inside it: it keeps its place in the drawing)
+		_set_rest(pn, nr.position + (_rest(pn) - pr.position) * f)
+		if ws.life != null:
+			ws.life.piece_sized(pn, f)
+		pn["rect"] = nr
+		_remember(id)
 
 
 ## Deeper (−) or nearer (+) by ONE STEP OF THE DRAWING ORDER: the chosen piece goes just behind / just in front of
@@ -665,9 +913,19 @@ func _depth(by: float) -> void:
 	var t: Dictionary = _depth_step(pid, by > 0.0)
 	if t.is_empty():
 		return
-	if t.has("bias"):
-		(ws._piece_nodes[pid]["pc"] as Dictionary)["bias"] = t["bias"]
-	_remember(pid, t["base"], t.get("bias"))
+	# (a group goes as one: all of it to that depth; at one depth its first takes the place in the order, the others
+	# keep their steps after it)
+	var ids: Array = _sel()
+	var top := -INF
+	for id: String in ids:
+		top = maxf(top, float((ws._piece_nodes[id]["pc"] as Dictionary).get("bias", 0.25)))
+	for id: String in ids:
+		var pc: Dictionary = ws._piece_nodes[id]["pc"]
+		var b: Variant = null
+		if t.has("bias"):
+			b = snappedf(float(t["bias"]) - (top - float(pc.get("bias", 0.25))), 0.001)
+			pc["bias"] = b
+		_remember(id, t["base"], b)
 	ws._place_layers()                             # (the order is the new one at once: the next press goes from it)
 	_can = {}
 
@@ -688,17 +946,28 @@ func _depth_step(pid: String, nearer: bool) -> Dictionary:
 	var pc: Dictionary = pn["pc"]
 	if pc["z"] == -INF:                            # (drawn in front of everyone by the set's own word)
 		return {}
+	if ws.loc_solo:                                # (one of a group taken alone: its depth is its group's)
+		return {}
+	# (a group is one thing in the order: it starts from its last layer that way and meets what any of it meets)
+	var ids: Array = _sel()
 	var mine: int = (pn["layer"] as CanvasLayer).layer
-	var me := {"rect": pn["rect"], "image": pn["image"]}
+	var us: Array = []
+	for id: String in ids:
+		var mn: Dictionary = ws._piece_nodes[id]
+		var ml: int = (mn["layer"] as CanvasLayer).layer
+		mine = maxi(mine, ml) if nearer else mini(mine, ml)
+		us.append({"rect": mn["rect"], "image": mn["image"]})
 	var others: Array = []                         # {layer, z, bias, rect[, image]}
 	for id: String in ws._piece_nodes:
-		if id == "" or id == pid:
+		if id == "" or ids.has(id):
 			continue
 		var on: Dictionary = ws._piece_nodes[id]
 		var oc: Dictionary = on["pc"]
 		if oc["z"] == -INF:
 			continue
-		others.append({"layer": (on["layer"] as CanvasLayer).layer, "z": oc["z"], "bias": float(oc.get("bias", 0.25)), "rect": on["rect"], "image": on["image"]})
+		# (one of another group: that group's place in the order, to go before or after all of it)
+		var ob: float = float((oc["of"] as Array)[0]) if oc.has("of") else float(oc.get("bias", 0.25))
+		others.append({"layer": (on["layer"] as CanvasLayer).layer, "z": oc["z"], "bias": ob, "rect": on["rect"], "image": on["image"]})
 	for a in ws.actors.values():
 		others.append({"layer": (a.layer as CanvasLayer).layer, "z": a.z, "bias": a.bias, "rect": ws._actor_box(a)})
 	# (a piece stands on the ground between its far line and its front edge: a hero come nearer than that edge is
@@ -713,7 +982,11 @@ func _depth_step(pid: String, nearer: bool) -> Dictionary:
 			continue
 		if (nearer and float(c["z"]) < zmin - 0.01) or (not nearer and float(c["z"]) > zmax + 0.01):
 			continue
-		c["meets"] = _meet(me, c)
+		c["meets"] = false
+		for u: Dictionary in us:
+			if _meet(u, c):
+				c["meets"] = true
+				break
 		var better: bool = best.is_empty() or (c["meets"] and not best["meets"])
 		if not better and c["meets"] == best["meets"]:
 			better = c["layer"] < best["layer"] if nearer else c["layer"] > best["layer"]
@@ -848,6 +1121,11 @@ func save() -> void:
 				p["base"] = e["base"]
 			if e.has("bias"):
 				p["bias"] = e["bias"]
+			if e.has("group"):
+				if str(e["group"]) == "":
+					p.erase("group")
+				else:
+					p["group"] = e["group"]
 		kept.append(p)
 	var here: String = str(loc.get("dir", "")) + "/"
 	for pid: String in ws.loc_extra.get(loc["id"], []):
@@ -856,6 +1134,8 @@ func save() -> void:
 		var e2: Dictionary = (_edits()[pid] as Dictionary).duplicate(true)
 		var img: String = str(e2.get("image", ""))
 		e2["image"] = img.trim_prefix(here) if img.begins_with(here) else "../../" + img.trim_prefix(_root() + "/")
+		if str(e2.get("group", "")) == "":
+			e2.erase("group")
 		kept.append(e2)
 	st["pieces"] = kept
 	var out := FileAccess.open(path, FileAccess.WRITE)
@@ -914,8 +1194,14 @@ class Outline extends Node2D:
 			return
 		var pn: Dictionary = ed.ws._piece_nodes[pid]
 		var t: Transform2D = (pn["layer"] as CanvasLayer).transform
-		var r: Rect2 = pn["rect"]
+		var mates: Array = ed._sel()
+		var r: Rect2 = ed._union(mates)
 		var pts := PackedVector2Array([t * r.position, t * Vector2(r.end.x, r.position.y), t * r.end, t * Vector2(r.position.x, r.end.y), t * r.position])
+		if mates.size() > 1:                       # (a group: each of its pieces thinly, the frame round them all)
+			for id: String in mates:
+				var mr: Rect2 = ed.ws._piece_nodes[id]["rect"]
+				var mt: Transform2D = (ed.ws._piece_nodes[id]["layer"] as CanvasLayer).transform
+				draw_polyline(PackedVector2Array([mt * mr.position, mt * Vector2(mr.end.x, mr.position.y), mt * mr.end, mt * Vector2(mr.position.x, mr.end.y), mt * mr.position]), Color(0.96, 0.93, 0.87, 0.4), 1.0)
 		draw_polyline(pts, Color(0.96, 0.93, 0.87, 0.95), 3.0)
 		for i in 4:                                # (the corners: taken, they size it)
 			var held: bool = not ed._size.is_empty() and is_equal_approx((ed._size["corner"] as Vector2).x, [r.position.x, r.end.x, r.end.x, r.position.x][i])

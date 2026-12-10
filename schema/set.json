@@ -10,9 +10,30 @@
       "maxLength": 300
     },
     "name": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 120
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        {
+          "type": "object",
+          "properties": {
+            "ru": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            },
+            "en": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          "required": [
+            "ru"
+          ]
+        }
+      ]
     },
     "background": {
       "type": "string",
@@ -162,6 +183,10 @@
           },
           "front": {
             "type": "boolean"
+          },
+          "group": {
+            "type": "string",
+            "pattern": "^[a-z0-9_-]{1,40}$"
           }
         },
         "required": [

@@ -16,7 +16,7 @@ What the fields mean and which ones matter: [script.md](script.md). `*` = requir
 | `roles` * | map of list of object | keys `^[a-z][a-z0-9_]{0,23}$` |
 | `roles.<key>` | list of object | items >= 1 |
 | `roles.<key>[].key` * | string | pattern `^[a-z0-9][a-z0-9_-]{0,47}$` |
-| `roles.<key>[].kind` * | string | `info` / `read` / `wait_ok` / `look` / `pause` |
+| `roles.<key>[].kind` * | string | `info` / `read` / `wait_ok` / `look` / `pause` / `react` |
 | `roles.<key>[].text` | object |  |
 | `roles.<key>[].text.ru` * | string | length >= 1; length <= 500 |
 | `roles.<key>[].text.en` | string | length <= 500 |
@@ -90,6 +90,11 @@ What the fields mean and which ones matter: [script.md](script.md). `*` = requir
 | `shots[].pieces[].base` | number | >= -1; <= 2 |
 | `shots[].pieces[].bias` | number | >= -1; <= 1 |
 | `shots[].pieces[].front` | boolean |  |
+| `shots[].things` | map of object | keys `^[a-z0-9_-]{1,32}$` |
+| `shots[].things.<key>.off` | boolean |  |
+| `shots[].things.<key>.dx` | number | >= -1; <= 1 |
+| `shots[].things.<key>.dy` | number | >= -1; <= 1 |
+| `shots[].things.<key>.order` | string | `front` / `back` |
 | `shots[].lead` | number | >= 0; <= 10 |
 | `shots[].trail` | number | >= 0; <= 10 |
 | `shots[].tail` | number | >= 0; <= 10 |
