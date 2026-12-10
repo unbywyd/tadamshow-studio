@@ -220,6 +220,27 @@ def test_x_is_where_a_deep_hero_is_seen():
     assert "off_frame" in {i.code for i in sc.check_scene(s, ctx())}
 
 
+def test_in_a_ring_x_is_a_share_of_the_ring():
+    # a place painted all round (the detective's office: a picture 6 times as long as it is tall, scale 0.6 = 6.4
+    # pictures round): three heroes of the site's row stand 0.028 of the ring apart, and that is side by side
+    s = copy.deepcopy(BASE)
+    s.update(wrap=True, world="picture", scale=0.6)
+    s["actors"][0].update(x=0.5683, depth=0.35, height=0.28)
+    s["actors"][1].update(x=0.5967, depth=0.35, height=0.28)
+    c = ctx()
+    c.image_size = lambda p: (15360, 2560)
+    assert not {"off_frame", "heroes_overlap"} & {i.code for i in sc.check_scene(s, c)}
+    # ...at one place of the ring they do stand on each other, also across its seam
+    s["actors"][1].update(x=0.57)
+    assert "heroes_overlap" in {i.code for i in sc.check_scene(s, c)}
+    s["actors"][0].update(x=0.999)
+    s["actors"][1].update(x=0.001)
+    assert "heroes_overlap" in {i.code for i in sc.check_scene(s, c)}
+    # a ring whose picture cannot be measured: nothing is said about places in it
+    c.image_size = lambda p: None
+    assert not {"off_frame", "heroes_overlap"} & {i.code for i in sc.check_scene(s, c)}
+
+
 def test_over_the_shoulder_hero_is_exempt():
     s = copy.deepcopy(BASE)
     s["actors"][0].update(x=0.05, near=2.3)

@@ -129,6 +129,7 @@ class Context:
     file_exists: Callable[[str], bool] = lambda p: False   # a path as the scene writes it
     puppet: Callable[[str], PuppetInfo | None] = lambda p: None
     phrases: Callable[[str], int | None] = lambda clip: None   # how many phrases a recorded voice has
+    image_size: Callable[[str], tuple | None] = lambda p: None  # a picture's (width, height), px
 
     @classmethod
     def from_engine(cls, engine_dir: Path, scene_dir: Path | None = None,
@@ -178,8 +179,19 @@ class Context:
             except ValueError:
                 return None
 
+        def image_size(p: str) -> tuple | None:
+            q = Path(p)
+            if not q.is_absolute() and scene_dir is not None:
+                q = Path(scene_dir) / q
+            try:
+                from PIL import Image
+                with Image.open(q) as im:
+                    return im.size
+            except Exception:
+                return None
+
         return cls(actions=actions, items=items, sounds=sounds, grades=grades, file_exists=exists,
-                   puppet=puppet_from_folder, phrases=phrases)
+                   puppet=puppet_from_folder, phrases=phrases, image_size=image_size)
 
 
 def grades_of(light_gd: str) -> set:
@@ -351,9 +363,25 @@ class _Check:
             self.add("not_frontal", "walk", f"walk = '{s['walk']}': heroes walk facing us (\"walk\": \"front\")")
 
     # ------------------------------------------------------------------ where the heroes stand
+    def ring_pictures(self):
+        """A place painted all round («wrap»): how many pictures wide its ring is. There a hero's x is a share of the
+        ring's length, not of the picture's width. None: not a ring; 0: a ring whose picture cannot be measured."""
+        s = self.spec
+        if s.get("wrap") is not True or s.get("world") != "picture":
+            return None
+        size = self.ctx.image_size(s["background"]) if isinstance(s.get("background"), str) else None
+        if not size or not size[0] or not size[1]:
+            return 0.0
+        scale = s.get("scale", 1.0)
+        scale = float(scale) if isinstance(scale, (int, float)) and not isinstance(scale, bool) else 1.0
+        return STAGE_H * min(max(scale, 0.3), 4.0) * (size[0] / size[1]) / STAGE_W
+
     def geometry(self):
         g = self.spec.get("ground") or {}
         far_scale = float(g.get("far_scale", 1.0)) if isinstance(g, dict) else 1.0
+        ring = self.ring_pictures()
+        if ring == 0.0:
+            return                                   # (a ring nobody can measure: nothing to say about places in it)
         placed = []
         for hid, h in self.heroes.items():
             a = h["def"]
@@ -369,7 +397,9 @@ class _Check:
             # x is where the hero is SEEN, at any depth (engine/stage.gd _ground_place: space.frame_x(x, z)); depth
             # only makes it smaller
             cx = float(x)
-            if not near and (cx - half < -OFF_FRAME * 2 * half or cx + half > 1 + OFF_FRAME * 2 * half):
+            if ring:                                 # (shares of the ring: no edge to stand past)
+                half /= ring
+            elif not near and (cx - half < -OFF_FRAME * 2 * half or cx + half > 1 + OFF_FRAME * 2 * half):
                 self.add("off_frame", f"hero {hid}",
                          f"at x = {x} its body reaches {cx - half:.2f}..{cx + half:.2f} of the picture's width: "
                          "move it in, or make it smaller")
@@ -379,7 +409,8 @@ class _Check:
                 a, b = placed[i], placed[j]
                 if a[4] or b[4] or abs(a[3] - b[3]) >= SAME_DEPTH:
                     continue
-                cover = min(a[1] + a[2], b[1] + b[2]) - max(a[1] - a[2], b[1] - b[2])
+                bx = a[1] + ((b[1] - a[1] + 0.5) % 1.0 - 0.5) if ring else b[1]   # (the short way round the ring)
+                cover = min(a[1] + a[2], bx + b[2]) - max(a[1] - a[2], bx - b[2])
                 if cover > OVERLAP * 2 * min(a[2], b[2]):
                     self.add("heroes_overlap", f"heroes {a[0]}, {b[0]}",
                              "they stand on each other: move them apart (x) or one of them deeper (depth)")
