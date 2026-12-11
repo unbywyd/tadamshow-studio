@@ -268,6 +268,40 @@
         },
         "additionalProperties": false
       }
+    },
+    "sounds": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "maxLength": 200,
+        "pattern": "^(?:[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}\\/){0,3}[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "object",
+            "properties": {
+              "ru": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "en": {
+                "type": "string",
+                "maxLength": 80
+              }
+            },
+            "required": [
+              "ru"
+            ]
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      }
     }
   },
   "required": [

@@ -181,6 +181,11 @@ class _Run:
             self.media("world.json", f"props.{name}", name)
             if isinstance(pd, dict) and "about" in pd:
                 self.texts("world.json", f"props.{name}.about", pd["about"], required=False)
+        sounds = data.get("sounds") if isinstance(data.get("sounds"), dict) else {}
+        for name, sd in sounds.items():              # the names of the sounds of media/: each names a real file
+            self.media("world.json", f"sounds.{name}", name)
+            if isinstance(sd, dict):
+                self.texts("world.json", f"sounds.{name}.name", sd.get("name"), required=False)
 
     def puppet_names(self):
         """The server keys a world's puppets by meta.json "name": two heroes with one name cannot both be pushed."""

@@ -171,3 +171,19 @@ def test_props_are_held_as_world_json_says(world, capsys):
     assert cli.main(["--world", str(world), "plan", "2", "--recipes"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out["props"]["props/cup.png"] == "чашка" and out["props"]["props/key.png"] == ""
+
+
+def test_a_world_names_its_sounds(world):
+    """world.json `sounds`: the name of a sound file of media/ as people read it (the site's studio shows it instead of
+    the file's name). The check: every entry names a real file, and its name is in the world's languages."""
+    w = World(world)
+    (w.root / "media" / "music").mkdir(parents=True, exist_ok=True)
+    (w.root / "media" / "music" / "port_bell.wav").write_bytes(b"RIFF\x24\0\0\0WAVEfmt " + bytes(32))
+    wj, _ = read_json(w.root / "world.json")
+    wj["sounds"] = {"music/port_bell.wav": {"name": {"ru": "Портовый колокол", "en": "Port bell"}},
+                    "music/gone.wav": {"name": {"ru": "Нет такого"}}}
+    write_json(w.root / "world.json", wj)
+    issues = check.check_world(w.root)
+    assert not any(i.code == "schema" and i.where.startswith("world.json") for i in issues), issues
+    assert any(i.code == "media_missing" and "sounds.music/gone.wav" in i.where for i in issues), issues
+    assert not any("sounds.music/port_bell.wav" in i.where for i in issues), issues

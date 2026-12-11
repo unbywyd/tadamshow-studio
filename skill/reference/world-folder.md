@@ -44,6 +44,9 @@ episodes/<n>/cover.png     optional
   "props": {
     "props/cup.png": {"about": {"ru": "чашка кофе"}, "fit": 0.38, "grip": [0.9, 0.36], "hold": "keep"},
     "props/magnifier.png": {"about": {"ru": "лупа"}, "fit": 0.6, "grip": [0.44, 0.85], "hold": "hand"}
+  },
+  "sounds": {
+    "music/port_bell.wav": {"name": {"ru": "Портовый колокол"}}
   }
 }
 ```
@@ -64,6 +67,9 @@ episodes/<n>/cover.png     optional
   0.85) or it lifts the arm. `about` is what writers read (`tadam plan --recipes` lists them). Look at every one in a
   hand with `tadam frames` before using it. That oval comes with the engine's own hands (the default: one pair of
   black gloves on every hero, real 3D hands); painted hands (`"hands": "one"`) hold the thing behind the open hand.
+- `sounds`: the names of the sound files of `media/` (music, a place's sound) as people read them in the site's
+  studio; a sound not named here is called by its file (`port_bell.wav` → «Port bell»). Every entry names a real file
+  (`media_missing`), its name is in every language of the world.
 - The bible's `style.en` is what the image model gets for every puppet and set: write it in English, concrete
   (materials, colours, line, light), no artist names.
 
