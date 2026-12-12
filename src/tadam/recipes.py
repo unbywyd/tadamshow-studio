@@ -390,10 +390,13 @@ class Expander:
         out.update(lead=0.5, trail=1.36, tail=0.5)
         S, n, piece = self.say(out, p, where, [{"target": "lens"}], "lens")
         out["stage"] = {"sfx": True}
-        out["actors"] = [{"id": S, "x": self.mx(0.6), "depth": 1}]
+        # (where they come in from, «Как снято»: «Входит слева / справа / из глубины» — the owner 12.12; always to the
+        # middle, and really from the side: from the edge of the frame they end in — «из бока в центр, а не с центра в бок»)
+        x0, x1 = (0.9, 0.5) if p.get("enters") == "right" else (0.5, 0.5) if p.get("enters") == "deep" else (0.1, 0.5)
+        out["actors"] = [{"id": S, "x": self.mx(x0), "depth": 1}]
         out["focus"] = {"on": S, "aperture": 1, "back": 0.5}
         out["camera"] = [{"at": 0, "camera": "wide", "time": 0},
-                         {"at": 0.05, "go": self.mx(0.68), "who": S, "depth": 0, "speed": 1.2, "style": "walk"},
+                         {"at": 0.05, "go": self.mx(x1), "who": S, "depth": 0, "speed": 1.2, "style": "walk"},
                          {"at": 0.1, "camera": "full", "on": S, "time": 1.2},
                          {"at": 1.4, "camera": "knees", "on": S, "time": 1.6}]
 

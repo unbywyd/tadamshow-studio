@@ -4821,7 +4821,9 @@ func state() -> Dictionary:
 			var r: Rect2 = _piece_nodes[pid]["rect"]
 			pcs.append({"id": pid, "rect": [snappedf(r.position.x / world.x, 0.00001), snappedf(r.position.y / world.y, 0.00001), snappedf(r.size.x / world.x, 0.00001), snappedf(r.size.y / world.y, 0.00001)],
 				"file": _locedit.file_of(pid), "put": put.has(pid), "group": _locedit.group_of(pid),
-				"layer": (_piece_nodes[pid]["layer"] as CanvasLayer).layer, "front": (_piece_nodes[pid]["pc"] as Dictionary)["z"] == -INF})
+				"layer": (_piece_nodes[pid]["layer"] as CanvasLayer).layer, "front": (_piece_nodes[pid]["pc"] as Dictionary)["z"] == -INF,
+				"base": _locedit.def_of(pid).get("base", null), "bias": float((_piece_nodes[pid]["pc"] as Dictionary).get("bias", 0.25)),
+				"draw": _locedit.def_of(pid).get("draw", null)})
 		st["location_pieces"] = pcs
 		st["location_with"] = _locedit._sel()             # (the chosen piece and what goes with it: its group, or itself alone)
 		st["location_solo"] = loc_solo
@@ -5086,6 +5088,9 @@ func run(line: String) -> void:
 			_locedit.choose(bits[1] if bits.size() > 1 else "", true, true)
 		"lgroup":                      # lgroup:<piece>,<piece>,…: «Сгруппировать» — these become one layer of the place
 			_locedit.group(Array(bits[1].split(",", false)) if bits.size() > 1 and bits[1] != "" else _locedit._sel())   # (none named: what is chosen)
+		"lkeys":                       # lkeys:<id>/<bias>/<draw|->,…: «Слои» put in a new order (the page's keys)
+			if bits.size() > 1:
+				_locedit.keys(bits[1])
 		"ladd":                        # ladd:<piece>: one more piece into what is chosen, or out of it (Shift)
 			if bits.size() > 1:
 				_locedit.also(bits[1])

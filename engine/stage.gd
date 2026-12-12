@@ -38,6 +38,7 @@ extends Node2D
 ##   "actors": [{ "id": "hag", "puppet": "hag", "x": 0.38, "height": 0.42, "clip": "head.ogv", ("depth" | "y" | "at")
 ##                "props": { "shovel": { "image": "shovel.png", "hand": "right", "length": 1.6, "grip": 0.72 } } }]
 ##         x = share of the stage width, height = neck-to-sole as a share of the stage height (at the front edge),
+##         lift = raised (+) or lowered (-) by this share of the stage height, its depth and size kept (on a desk),
 ##         depth = share of the ground's depth (0 front, 1 far line), or y = where its feet are on the screen, or
 ##         at = a point's name,
 ##         clip = a recorded head (lab/head_clip.py), in the scene's folder or an absolute path
@@ -169,6 +170,7 @@ class Actor:
 	var fspeed := {}                  # part -> the speed of its frames a script line set ({"frames": {...}})
 	var dir := ""                     # the hero's folder
 	var height := 0.45                # neck to sole, share of the stage height
+	var lift := 0.0                   # raised (up, on a desk) or lowered (down, behind the bottom edge) as a share of the stage height, its size kept
 	var puppet: Puppet                # the view shown now, its physics and motion
 	var phys: BodyPhysics
 	var motion: Motion
@@ -195,6 +197,7 @@ class Actor:
 	var instruments: Array = []       # ids of the items it plays on now (an instrument, and its drumsticks)
 	var partner: Actor = null         # the hero it does something with now ("with": a handshake, a hug)
 	var bias := 0.0                   # drawn in front of others at the same depth when less (an arm over a shoulder)
+	var rank := -1                    # its place in the heroes' order set by hand (0: the front one; -1: by depth)
 	var back_layer: CanvasLayer = null   # an arm put BEHIND another hero ("behind": "partner") is drawn here, just under them
 	var tucked: Dictionary = {}          # "arm_r" -> {holder, node, parent, puppet, under}: that arm, moved onto back_layer
 	var layer: CanvasLayer            # everything of this hero is drawn here; its transform is its depth
@@ -272,6 +275,7 @@ var items: Items = null
 var space: Space
 var points: Dictionary = {}           # name -> {x, y, ...} (shares of the stage, on the ground)
 var pieces: Array = []                # [{id, layer, z}]
+var _stack: Dictionary = {}            # the shot's order by hand ("layers"): key -> its place, back to front
 var _grouped := false                 # some pieces are grouped ("group" in set.json): _group_pieces before the order
 var _piece_nodes: Dictionary = {}     # piece id -> {holder, sprite, rect} (engine/life.gd moves them)
 var _reels: Array = []                # set pieces whose drawing is frames (engine/frames.gd)
@@ -426,6 +430,12 @@ func _ready() -> void:
 		_add_backdrop(spec["backdrops"][i], i)
 	for pd: Dictionary in spec.get("pieces", []):
 		_add_piece(pd)
+	#   "layers": ["desk", "cow", "lamp", "det"] = WHO COVERS WHOM, back to front, by hand (the studio's «Слои» of a
+	#         shot, the owner 12.12: depth is the size and the place on the floor, the order is apart from it): a hero
+	#         by its id, a thing by its piece id or its group's; whatever their depths. Not listed: behind all listed.
+	var stack: Array = spec.get("layers", [])
+	for i in stack.size():
+		_stack[str(stack[i])] = i
 	# the living background (engine/life.gd): behaviours on the pieces and on places of the picture
 	life = Life.new()
 	life.setup(spec.get("life", []), world, _piece_nodes, _back, self,
@@ -533,6 +543,8 @@ func _make_actor(def: Dictionary, layer: CanvasLayer, clip_arg: String) -> Actor
 	if not a.dir.is_absolute_path():
 		a.dir = ProjectSettings.globalize_path("res://").path_join("../puppets").path_join(a.dir).simplify_path()
 	a.height = float(def.get("height", 0.45))
+	a.lift = float(def.get("lift", 0.0))
+	a.rank = int(def.get("rank", -1))
 	a.clip = clip_arg if not clip_arg.is_empty() else def.get("clip", "")
 	if not a.clip.is_empty() and not a.clip.is_absolute_path() and not a.clip.begins_with("res://"):
 		a.clip = scene_dir.path_join(a.clip)
@@ -2084,7 +2096,12 @@ func _add_piece(pd: Dictionary) -> void:
 	# and is drawn over it, so a hero is either in front of the desk and all on it, or behind them all
 	# "group": the same word on several pieces makes them ONE layer of the place (a desk and all that stands on it):
 	# see _group_pieces. "own_z" is the piece's own depth, "z" the one it is drawn at (its group's).
-	pieces.append({"id": pd.get("id", ""), "layer": layer, "z": z, "own_z": z, "bias": float(pd.get("bias", 0.25)), "x": rect.get_center().x,
+	# "draw": the depth the piece is drawn at in the ORDER only (a layer put by hand behind a farther one: studio and
+	# master «Слои», contracts layers.ts); it still slides with the camera at its own depth
+	var dz: float = z
+	if pd.get("draw", null) != null and not pd.get("front", false):
+		dz = space.ground_of(Vector2(rect.get_center().x, world.y * float(pd["draw"]))).y
+	pieces.append({"id": pd.get("id", ""), "layer": layer, "z": z, "own_z": z, "dz": dz, "own_dz": dz, "bias": float(pd.get("bias", 0.25)), "x": rect.get_center().x,
 		"group": str(pd.get("group", "")), "idx": pieces.size()})
 	if str(pd.get("group", "")) != "":
 		_grouped = true
@@ -2101,28 +2118,32 @@ func _add_piece(pd: Dictionary) -> void:
 ## a hero is in front of them all or behind them all), and they are drawn one after another, nothing between them:
 ## among themselves by their own "bias" (less = in front), then by their order in set.json.
 func _group_pieces() -> void:
-	var g := {}                            # group -> [z, bias, the first of them in set.json]
+	var g := {}                            # group -> [z, bias, the first of them in set.json, the depth in the order]
 	for pc: Dictionary in pieces:
 		var gid: String = str(pc.get("group", ""))
 		if gid == "":
 			continue
 		var z: float = pc.get("own_z", pc["z"])
+		var dz: float = pc.get("own_dz", z)
 		if not g.has(gid):
-			g[gid] = [z, float(pc.get("bias", 0.25)), int(pc.get("idx", 0))]
+			g[gid] = [z, float(pc.get("bias", 0.25)), int(pc.get("idx", 0)), dz]
 		else:
 			var e: Array = g[gid]
 			e[0] = minf(float(e[0]), z)
 			e[1] = maxf(float(e[1]), float(pc.get("bias", 0.25)))
 			e[2] = mini(int(e[2]), int(pc.get("idx", 0)))
+			e[3] = minf(float(e[3]), dz)
 	for pc: Dictionary in pieces:
 		if not pc.has("own_z"):
 			continue
 		var gid: String = str(pc.get("group", ""))
 		if gid == "":
 			pc["z"] = pc["own_z"]
+			pc["dz"] = pc.get("own_dz", pc["own_z"])
 			pc.erase("of")
 		else:
 			pc["z"] = g[gid][0]
+			pc["dz"] = g[gid][3]
 			pc["of"] = [g[gid][1], g[gid][2]]
 
 
@@ -2134,16 +2155,20 @@ func _place_layers() -> void:
 	var cam: Transform2D = camera.transform()
 	_back.transform = cam * _slide(_back_scale())
 	var order: Array = []                  # [z, bias, layer]
+	_hk = _hero_keys()
 	var dof: Array = [[_back, _back_scale()]]
 	for bd: Dictionary in _backdrops:
-		(bd["layer"] as CanvasLayer).transform = cam * _slide(float(bd["scale"]))
+		# (round a ring a far view is seen through its window: it goes with the wall, up and down too — sliding
+		#  slower, it left the bottom of the window open when the camera rose to it, the owner 11.12)
+		(bd["layer"] as CanvasLayer).transform = cam * _slide(_back_scale() if wrap else float(bd["scale"]))
 		dof.append([bd["layer"], float(bd["scale"])])
 	for a: Actor in actors.values():
 		var sa: float = space.scale_at(a.z)
 		var at_t: Transform2D = space.transform_at(a.z)
-		a.layer.transform = cam * _slide(sa) * _round_to((at_t * Vector2(a.phys.pos.x, floor_y)).x) * at_t
+		a.layer.transform = cam * _slide(sa) * _lifted(a) * _round_to((at_t * Vector2(a.phys.pos.x, floor_y)).x) * at_t
 		dof.append([a.layer, sa])
-		order.append([a.z, a.bias, a.layer])
+		var hk: Array = _hk.get(a, [a.z, a.bias])
+		order.append([hk[0], hk[1], a.layer])
 		_arms_behind(a, order, dof, sa)
 		# the sides of the picture, in this hero's frame: deeper in, the picture spans more of the frame
 		a.phys.walls = Vector2(space.frame_x(BodyPhysics.WALL, a.z), space.frame_x(world.x - BodyPhysics.WALL, a.z))
@@ -2158,7 +2183,7 @@ func _place_layers() -> void:
 		var l: CanvasLayer = _item_layers[id]
 		l.transform = cam * _slide(space.scale_at(it.z)) * _round_to(it.pos.x) * space.transform_at(it.z)
 		dof.append([l, space.scale_at(it.z)])
-		order.append([it.z, 0.5, l])
+		order.append(_item_key(it.z) + [l])
 		if _haze.a > 0.0 and space.has_depth():
 			it.node.modulate = Color.WHITE.lerp(_haze, _haze.a * it.z / space.depth)
 	for pc: Dictionary in pieces:
@@ -2167,7 +2192,11 @@ func _place_layers() -> void:
 		# (a piece of a group goes by its group's place in the order, then by its own among its mates)
 		var own_bias: float = float(pc.get("bias", 0.25))
 		var of: Array = pc.get("of", [own_bias, int(pc.get("idx", 0))])
-		order.append([pc["z"], float(of[0]), pc["layer"], int(of[1]), own_bias, int(pc.get("idx", 0))])
+		var pz: float = float(pc.get("dz", pc["z"]))
+		if not _stack.is_empty():
+			var gk: String = str(pc.get("group", "")) if _grouped else ""
+			pz = _stack_key(gk if gk != "" and _stack.has(gk) else str(pc.get("id", "")), pz)
+		order.append([pz, float(of[0]), pc["layer"], int(of[1]), own_bias, int(pc.get("idx", 0))])
 		dof.append([pc["layer"], sp])
 	order.sort_custom(func(x: Array, y: Array) -> bool:
 		if x[0] != y[0]:
@@ -2183,6 +2212,65 @@ func _place_layers() -> void:
 		(order[i][2] as CanvasLayer).layer = -90 + i
 	if focus != null and focus.on:
 		focus.step(1.0 / 60.0, _focus_scale(), dof, camera.zoom / camera.widest())
+
+
+var _hk: Dictionary = {}
+
+## The heroes put in order by hand ("rank": 0 = the front one; the studio's «Герои в кадре», the owner 11.12: «положение
+## тут = положение на сцене, кто сзади кто спереди»): drawn in that order whatever their depth — their size stays their
+## depth's; one listed in front of a nearer hero is drawn at that hero's depth (so things between them stay right).
+## The shot's layers by hand ("layers") take the place of all that: each hero where the list has them.
+## Two doing a movement for two (a handshake, a hug) share the nearer place of the pair while together, and the pair's
+## own order between them (whose arm goes over) stands. Returns {actor: [depth key, bias]}.
+func _hero_keys() -> Dictionary:
+	var out := {}
+	if not _stack.is_empty():
+		for a: Actor in actors.values():
+			out[a] = [_stack_key(a.id, a.z), a.bias]
+		for a: Actor in actors.values():
+			var b: Actor = a.partner
+			if b == null or b == a or b.partner != a or not out.has(b):
+				continue
+			out[a] = [minf(float(out[a][0]), float(out[b][0])), a.bias]
+		return out
+	var ranked: Array = []
+	for a: Actor in actors.values():
+		if a.rank >= 0:
+			ranked.append(a)
+	if ranked.is_empty():
+		return out
+	var eff := {}
+	for a: Actor in ranked:
+		var r: float = float(a.rank)
+		var b: Actor = a.partner
+		if b != null and b != a and b.partner == a and b.rank >= 0:
+			r = minf(r, float(b.rank))
+		eff[a] = r
+	ranked.sort_custom(func(x: Actor, y: Actor) -> bool: return float(eff[x]) > float(eff[y]))   # (the back one first)
+	var key := INF
+	for a: Actor in ranked:
+		key = minf(a.z, key)
+		out[a] = [key, float(eff[a]) * 0.1 + a.bias]
+	return out
+
+
+## The drawing key of a layer by the shot's list ("layers"): the later in the list, the nearer (deeper keys are drawn
+## first); one the list has not, behind every listed one, by its depth.
+func _stack_key(k: String, z: float) -> float:
+	var n: int = _stack.size()
+	return 1e5 + float(n - int(_stack[k])) if _stack.has(k) else 1e5 + float(n + 1) + z
+
+
+## A thing in flight or lying free (items.gd) among the layers: by its depth; with the shot's list, at the hero
+## nearest to it in depth, just behind them (as at one depth a hero is in front of a thing at their feet).
+func _item_key(z: float) -> Array:
+	if _stack.is_empty():
+		return [z, 0.5]
+	var best: Actor = null
+	for a: Actor in actors.values():
+		if best == null or absf(a.z - z) < absf(best.z - z):
+			best = a
+	return [float(_hk[best][0]) if best != null and _hk.has(best) else _stack_key("", z), 0.5]
 
 
 ## An arm put BEHIND another hero ("behind": "partner" in its arm's pose: a hand round a partner's back, on their
@@ -2225,7 +2313,8 @@ func _arms_behind(a: Actor, order: Array, dof: Array, sa: float) -> void:
 		holder.modulate = a.puppet.modulate
 		holder.visible = a.puppet.is_visible_in_tree()
 		under = t["under"]
-	order.append([under.z, under.bias + 0.001, a.back_layer])   # (same depth, drawn just before that hero: under it)
+	var uk: Array = _hk.get(under, [under.z, under.bias])
+	order.append([uk[0], float(uk[1]) + 0.001, a.back_layer])   # (same depth, drawn just before that hero: under it)
 	dof.append([a.back_layer, sa])
 
 
@@ -2252,6 +2341,12 @@ func _untuck(a: Actor, ch: String) -> void:
 
 ## Parallax: when the camera has moved off the middle of the world by d, a layer at depth scale s is shifted a further
 ## -(s - 1) d, so nearer layers slide past faster than the front edge and deeper ones slower (a real camera moving).
+## A hero raised or lowered by hand (the studio: standing on a desk, or down behind the bottom edge): moved up or down
+## on the picture as it is, at its own depth and size (the owner, 11.12).
+func _lifted(a: Actor) -> Transform2D:
+	return Transform2D.IDENTITY if a.lift == 0.0 else Transform2D(0.0, Vector2(0.0, -a.lift * world.y))
+
+
 func _slide(s: float) -> Transform2D:
 	if not parallax:
 		return Transform2D.IDENTITY

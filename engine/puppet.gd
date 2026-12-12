@@ -1289,7 +1289,10 @@ static func _fist_want(base: String, fup: float, out: bool, cur: String, high :=
 			return "fist" if across and not up else "fist_palm"
 		"back":         # (the back of a HANGING hand is not how a hand hangs: it shows the set's hanging hand, as
 						# «авто» does - the owner, 28.11)
-			return "hang" if fup < -0.6 else ""
+			# (a border with room, as the others: a forearm brought to the hip ended right at -0.6 on a hero standing deep
+			#  in the room and the hand flipped from the hanging drawing to the glove and back - «рука крутится туда-сюда»,
+			#  the owner 12.12)
+			return "hang" if fup < (-0.45 if cur == "hang" else -0.6) else ""
 		"palm":         # (the palm to us with the forearm ACROSS the body - folded arms, on the hip - a person cannot
 						# do: the owner, 27.11. The back of the hand there.)
 			return "" if across and not up else "palm"

@@ -231,6 +231,11 @@ func _edits() -> Dictionary:
 	return all[loc["id"]]
 
 
+## A piece as set.json has it now, for the page (base, draw: the rule of layers needs them).
+func def_of(pid: String) -> Dictionary:
+	return _def(pid)
+
+
 ## A piece as set.json has it now (with the edits not yet saved).
 func _def(pid: String) -> Dictionary:
 	if _edits().has(pid):
@@ -262,6 +267,8 @@ func _remember(pid: String, base_share: float = -1.0, bias: Variant = null) -> v
 		var base: float = W.y * float(d.get("base", float(d["rect"][1]) + float(d["rect"][3])))
 		pc["own_z"] = ws.space.ground_of(Vector2(r.get_center().x, base)).y
 		pc["z"] = pc["own_z"]                      # (of a group: the stage puts it at its group's depth, _group_pieces)
+		pc["own_dz"] = ws.space.ground_of(Vector2(r.get_center().x, W.y * float(d["draw"]))).y if d.get("draw", null) != null else pc["own_z"]
+		pc["dz"] = pc["own_dz"]
 	_show_info()
 	_draw_strip()
 
@@ -782,6 +789,41 @@ func layers() -> Array:
 	return out
 
 
+## «Слои» by hand (the page's list dragged, the owner 11.12: «как в фотошопе переставлять их позицию»): the keys the
+## page worked out for the new order (contracts layers.ts, one rule with the studio and the film): every piece's
+## "bias" and "draw" (the depth it is drawn at in the order only; "-": its own). spec: id/bias/draw,id/bias/draw,…
+func keys(spec: String) -> void:
+	var W: Vector2 = ws.world
+	var n := 0
+	for one: String in spec.split(",", false):
+		var f: PackedStringArray = one.split("/")
+		if f.size() < 3 or not ws._piece_nodes.has(f[0]):
+			continue
+		var pid: String = f[0]
+		var d: Dictionary = _def(pid).duplicate(true)
+		var bias := snappedf(float(f[1]), 0.0001)
+		var draw: Variant = null if f[2] == "-" else snappedf(float(f[2]), 0.0001)
+		if float(d.get("bias", 0.25)) == bias and d.get("draw", null) == draw:
+			continue
+		d["bias"] = bias
+		d["draw"] = draw                             # (null: saving takes "draw" out of set.json)
+		_edits()[pid] = d
+		var pn: Dictionary = ws._piece_nodes[pid]
+		var pc: Dictionary = pn["pc"]
+		pc["bias"] = bias
+		if pc.get("own_z", pc["z"]) != -INF:
+			var r: Rect2 = pn["rect"]
+			pc["own_dz"] = ws.space.ground_of(Vector2(r.get_center().x, W.y * float(draw))).y if draw != null else pc.get("own_z", pc["z"])
+			pc["dz"] = pc["own_dz"]
+		n += 1
+	if n == 0:
+		return
+	_can = {}
+	ws._place_layers()
+	_show_info()
+	ws._log("location", "в «%s» новый порядок слоёв" % str(loc.get("title", loc["id"])))
+
+
 ## «Сгруппировать»: these pieces become ONE layer of the place. They all take the depth of the one standing nearest
 ## (the desk under the lamp) and keep, among themselves, the order they are drawn in now. A piece of another group
 ## leaves it for this one. The group is named after the biggest of them (the desk, not the lamp on it).
@@ -1232,6 +1274,11 @@ func save() -> void:
 				p["base"] = e["base"]
 			if e.has("bias"):
 				p["bias"] = e["bias"]
+			if e.has("draw"):
+				if e["draw"] == null:
+					p.erase("draw")
+				else:
+					p["draw"] = e["draw"]
 			if e.has("group"):
 				if str(e["group"]) == "":
 					p.erase("group")
@@ -1247,6 +1294,8 @@ func save() -> void:
 		e2["image"] = img.trim_prefix(here) if img.begins_with(here) else "../../" + img.trim_prefix(_root() + "/")
 		if str(e2.get("group", "")) == "":
 			e2.erase("group")
+		if e2.get("draw", 0) == null:
+			e2.erase("draw")
 		kept.append(e2)
 	st["pieces"] = kept
 	var out := FileAccess.open(path, FileAccess.WRITE)
