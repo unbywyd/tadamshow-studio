@@ -95,6 +95,12 @@ What the fields mean and which ones matter: [script.md](script.md). `*` = requir
 | `shots[].things.<key>.dx` | number | >= -1; <= 1 |
 | `shots[].things.<key>.dy` | number | >= -1; <= 1 |
 | `shots[].things.<key>.order` | string | `front` / `back` |
+| `shots[].things.<key>.draw` | number | >= -1; <= 2 |
+| `shots[].things.<key>.bias` | number | >= -2; <= 2 |
+| `shots[].things.<key>.size` | number | >= 0.2; <= 5 |
+| `shots[].things.<key>.own` | true |  |
+| `shots[].layers` | list of string | items <= 200 |
+| `shots[].layers[]` | string | pattern `^[\w-]{1,64}$` |
 | `shots[].lead` | number | >= 0; <= 10 |
 | `shots[].trail` | number | >= 0; <= 10 |
 | `shots[].tail` | number | >= 0; <= 10 |
