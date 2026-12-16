@@ -1996,8 +1996,8 @@ func _seat_near(a: Actor) -> String:
 	var best_d := INF
 	for pid: String in _piece_nodes:
 		var pn: Dictionary = _piece_nodes[pid]
-		if pid == "" or pn.get("seat", null) == null or not (pn["sprite"] as CanvasItem).is_visible_in_tree():
-			continue
+		if pid == "" or pn.get("seat", null) == null or pn.get("by_choice", false) or not (pn["sprite"] as CanvasItem).is_visible_in_tree():
+			continue                     # (a desk, a filing cabinet: sat on only when named — "seat_by_choice")
 		var r: Rect2 = pn["rect"]
 		var d: float = maxf(maxf(r.position.x - wx, wx - r.end.x), 0.0)
 		if d > SEAT_REACH * a.leg * space.scale_at(a.z):
@@ -2287,7 +2287,7 @@ func _add_piece(pd: Dictionary) -> void:
 	if str(pd.get("group", "")) != "":
 		_grouped = true
 	_piece_nodes[pd.get("id", "")] = {"holder": holder, "sprite": s, "rect": rect, "image": image, "layer": layer, "pc": pieces[-1],
-		"base": base, "seat": pd.get("seat", null), "name": pd.get("name", null)}   # ("seat": where one sits on it, a share of its height from its top)
+		"base": base, "seat": pd.get("seat", null), "by_choice": pd.get("seat_by_choice", false) == true, "name": pd.get("name", null)}   # ("seat": where one sits on it, a share of its height from its top)
 	# "frames": the piece's drawing is several, shown in turn (a flame, a flag: engine/frames.gd)
 	var reel: Variant = Frames.reel(s, _scene_file(pd["image"]), image, pd.get("frames"))
 	if reel != null:
