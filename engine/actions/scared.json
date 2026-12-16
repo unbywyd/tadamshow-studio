@@ -6,14 +6,14 @@
  "phases": [
   {
    "time": 0.25,
-   "ease": "out",
+   "ease": "inout",
    "legs": {
     "drop": 0.1
    },
    "arms": {
     "at": {
      "to": "chest",
-     "dx": 0.75,
+     "dx": 0.8,
      "dy": -0.45
     },
     "contact": true,
