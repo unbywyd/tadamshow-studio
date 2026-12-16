@@ -6,11 +6,10 @@
  "phases": [
   {
    "time": 0.3,
+   "ease": "inout",
    "arms": {
-    "at": [
-     0.25,
-     0.75
-    ],
+    "raise": 60,
+    "elbow": -110,
     "look": "fist"
    },
    "head": -6,
@@ -22,22 +21,23 @@
    "time": 1.4,
    "loop": true,
    "arms": {
-    "at": {
-     "base": [
-      0.25,
-      0.75
-     ],
-     "amp": [
-      0.0,
-      0.05
-     ],
-     "rate": 4.0
-    }
+    "raise": {
+     "base": 60,
+     "amp": 11,
+     "rate": 2.2
+    },
+    "elbow": {
+     "base": -110,
+     "amp": -8,
+     "rate": 2.2
+    },
+    "look": "fist"
    }
   },
   {
    "name": "return",
    "time": 0.45,
+   "ease": "inout",
    "arm_r": "rest",
    "arm_l": "rest",
    "head": "rest",

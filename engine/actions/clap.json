@@ -3,33 +3,122 @@
  "title": "хлопать",
  "group": "gesture",
  "params": {},
+ "hands": {
+  "clap_top": {
+   "free": true,
+   "index": [
+    15.0,
+    20.0,
+    10.0
+   ],
+   "middle": [
+    20.0,
+    25.0,
+    10.0
+   ],
+   "pinky": [
+    30.0,
+    30.0,
+    15.0
+   ],
+   "pitch": 0.0,
+   "ring": [
+    25.0,
+    30.0,
+    15.0
+   ],
+   "roll": 35.0,
+   "thumb": [
+    10.0,
+    10.0,
+    0.0
+   ],
+   "together": 0.0,
+   "turn": 0.0
+  },
+  "clap_low": {
+   "free": true,
+   "index": [
+    10.0,
+    10.0,
+    5.0
+   ],
+   "middle": [
+    12.0,
+    10.0,
+    5.0
+   ],
+   "pinky": [
+    16.0,
+    12.0,
+    5.0
+   ],
+   "pitch": 0.0,
+   "ring": [
+    14.0,
+    12.0,
+    5.0
+   ],
+   "roll": -90.0,
+   "thumb": [
+    -10.0,
+    0.0,
+    0.0
+   ],
+   "together": 0.0,
+   "turn": 0.0
+  }
+ },
  "phases": [
   {
-   "time": 0.6,
+   "time": 0.35,
+   "ease": "out",
    "arm_r": {
-    "at": {"to": "belly", "dx": -0.08, "dy": -0.3},
-    "aim": 180, "contact": true, "front": true, "look": "edge"
+    "raise": 28,
+    "elbow": -113,
+    "wrist": 0,
+    "look": "clap_top",
+    "front": true,
+    "shoulder": 0
    },
    "arm_l": {
-    "at": {"to": "belly", "dx": -0.08, "dy": 0.05},
-    "aim": 180, "contact": true, "front": true, "look": "edge"
+    "raise": 21,
+    "elbow": -106,
+    "wrist": 0,
+    "look": "clap_low",
+    "front": true,
+    "shoulder": 0
    }
   },
   {
    "time": 2.0,
    "loop": true,
    "arm_r": {
-    "at": {"to": "belly", "dx": -0.08, "dy": -0.3, "amp": [0.0, -0.12], "rate": 2.0, "phase": -0.25},
-    "aim": 180, "contact": true, "front": true, "look": "edge"
+    "raise": 28,
+    "elbow": {
+     "base": -124,
+     "amp": 11,
+     "rate": 2.2,
+     "phase": 0.25
+    },
+    "wrist": 0,
+    "look": "clap_top",
+    "front": true,
+    "shoulder": 0
    },
    "arm_l": {
-    "at": {"to": "belly", "dx": -0.08, "dy": 0.05},
-    "aim": 180, "contact": true, "front": true, "look": "edge"
+    "raise": 21,
+    "elbow": -106,
+    "wrist": 0,
+    "look": "clap_low",
+    "front": true,
+    "shoulder": 0
    }
   },
   {
    "name": "return",
    "time": 0.45,
+   "ease": "inout",
    "arm_r": "rest",
    "arm_l": "rest"
   }

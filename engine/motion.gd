@@ -213,6 +213,15 @@ var view := "front"                 # "front" | "side" | "back": the rig's own v
 var facing := 1.0                   # in profile: +1 faces right, -1 left (a mirrored puppet)
 var holding: Dictionary = {}        # hand -> true: it holds something, so it stays a fist whatever an action says
 var _gap_now: Dictionary = {}       # hand -> the floor gap it keeps now (it grows smoothly: GAP_RISE)
+var _grab_now: Dictionary = {}      # "arm_l" -> this phase sends the hand to TAKE a thing ("grab": true)
+## "arm_l" -> how far the laws that move a hand aside are back on it (0 = written in angles: left where it is,
+## 1 = fully). A hand LEAVING a pose in angles keeps its leave for the way off it (_pose_leave: that run and
+## phase), like a hand leaving the body, and gets the laws back over POSE_LEAVE seconds after it: switched on at
+## once, the first step of the way back threw the hand out of the chest sideways (the check: accel 1500 where
+## 450 is a jerk), and the way to rest goes THROUGH the body's box
+var _law_w: Dictionary = {}
+var _pose_leave: Dictionary = {}
+const POSE_LEAVE := 0.3
 var hold_low: Dictionary = {}       # hand -> px a held thing hangs below the fist (items.gd): it stays above the floor too
 var _on_knee: Dictionary = {}       # "arm_l" -> 0..1, how much a free hand rests on its knee (a deep squat)
 var throw_at: Variant = null        # world point the next thrown thing is aimed at (the stage sets it: "throw at that hero")
@@ -250,9 +259,15 @@ var _goal_was: Dictionary = {}      # "arm_l" -> [run, phase, goal a step ago]: 
 var _bow: Dictionary = {}           # "arm_l" -> [run, phase, side]: which way this phase's straight line rounds the shoulder
 var _hand_off: Dictionary = {}      # "arm_l" -> the hand's direction against its forearm at rest (radians, outward)
 var cloth: Variant = null           # a skirt as cloth (soft_skirt.gd), if the hero wears one
+var _floor_was: Dictionary = {}     # hand -> held by the floor the step before (the step it lets go is the law's too)
 var _floor_held: Dictionary = {}    # hand -> its place was under the floor and it was held above
 var _under_run := 0
 var _lift_fix := 0.0                # px the body rose so a pelvis lying turned stays on the floor
+var _fall_v := 0.0                  # px/s: a body with free legs falling onto the floor
+var _lie_w := 0.0                   # 0..1: the body LIES (free legs and a lean past 30..60 degrees)
+var _arm_parts: Dictionary = {}     # names of the parts of both arms (they never hold a lying body up)
+const FALL_G := 9.0                 # its fall speeds up by this many leg lengths a second, each second
+const FALL_MAX := 6.0               # and no faster than this (leg lengths a second)
 var _lean_fix := 0.0                # degrees the lean gave way so the body lies on the floor, not in it
 var _free_w := 0.0                  # 0..1: the legs are free (said in angles), eased: the laws of a STANDING body fade out
 var _all_under_was := -INF          # last step: how far the lowest part of a body with free legs was under the floor
@@ -262,6 +277,7 @@ var _limbs: Dictionary = {}         # names of the parts in arms and legs
 var _over: Dictionary = {}          # "arm_l" -> [run, phase, side, done]: this phase takes the elbow over to that side,
                                     # half way, on a straightened arm
 var _side_goal: Dictionary = {}     # "arm_l" -> the side its present POSE has (set at the phase that sent it there)
+var _side_later := {}          # chan -> the side an arm takes once it hangs free (a way back to rest kept its own)
 var side_log: Array = []            # [run id, phase, side of arm_l, side of arm_r] at every phase end (a check reads it)
 var _stretched: Dictionary = {}     # "arm_l" -> 0..1, how straight it is held for its elbow
 var _stretch_v: Dictionary = {}     # "arm_l" -> how fast that changes, a second
@@ -382,6 +398,7 @@ func adopt(other: Variant) -> void:
 	holding = other.holding.duplicate()
 	carry_spec = other.carry_spec.duplicate(true)
 	_side_goal = other._side_goal.duplicate()
+	_side_later = other._side_later.duplicate()
 	# what was playing plays on (a return to rest cut off by a turn would leave the pose standing for ever); a
 	# walk does not: its feet were on the other picture
 	runs = []
@@ -482,6 +499,12 @@ func play(action: Dictionary, params: Dictionary = {}) -> Run:
 	if own_hands is Dictionary:
 		for hn: String in own_hands:
 			Puppet.HAND3D.LOOKS[hn] = own_hands[hn]
+			# (its turn in the picture's plane is as it was made, on the arm the action names: for the OTHER arm - the
+			# action played mirrored - it goes the other way round, see _mirror_look)
+			if own_hands[hn] is Dictionary and float(own_hands[hn].get("turn", 0.0)) != 0.0:
+				var mh: Dictionary = (own_hands[hn] as Dictionary).duplicate(true)
+				mh["turn"] = -float(mh["turn"])
+				Puppet.HAND3D.LOOKS[hn + MIRRORED] = mh
 	# an action made for the profile, played by a hero that has none: its "front" phases if it has them (a simple
 	# pose that reads from the front: sitting on the floor with the legs out to the sides), else as it is
 	var phases: Array = action.get("phases", [])
@@ -587,7 +610,7 @@ func _resolve(ph: Dictionary, side: String, prm: Dictionary) -> Dictionary:
 					out["arm_l"] = v
 					out["arm_r"] = v
 				else:
-					out[("arm_l" if key == "arm_r" else "arm_r") if mirror else key] = v
+					out[("arm_l" if key == "arm_r" else "arm_r") if mirror else key] = _mirror_look(v) if mirror else v
 			"legs":
 				out[key] = _mirror_legs(v) if mirror else v
 			# (in profile a lean is forward or back, the same for either hand: both reach the way the hero faces.
@@ -694,6 +717,27 @@ func _params(v: Variant, prm: Dictionary) -> Variant:
 	return v
 
 
+## A hand MADE in the master («Кисть») and turned in the picture's plane, on the other arm: the same hand mirrored.
+## (Its roll the hand itself mirrors; its turn did not: «алло» played on the other side laid the palm across under
+## the chin instead of on the ear - the owner, 15.12.)
+const MIRRORED := "~m"
+func _mirror_look(v: Variant) -> Variant:
+	if not (v is Dictionary) or not (v as Dictionary).has("look"):
+		return v
+	var d: Dictionary = (v as Dictionary).duplicate()
+	var lk: Variant = d["look"]
+	if lk is String and Puppet.HAND3D.LOOKS.has(str(lk) + MIRRORED):
+		d["look"] = str(lk) + MIRRORED
+	elif lk is Dictionary and (lk as Dictionary).has("swap"):
+		var l2: Dictionary = (lk as Dictionary).duplicate()
+		var sw: Array = []
+		for one: Variant in l2["swap"]:
+			sw.append(str(one) + MIRRORED if Puppet.HAND3D.LOOKS.has(str(one) + MIRRORED) else one)
+		l2["swap"] = sw
+		d["look"] = l2
+	return d
+
+
 func _flip(v: Variant, keys: Array) -> Variant:
 	if not (v is Dictionary):
 		return v
@@ -769,8 +813,16 @@ func _next_phase(r: Run) -> void:
 		r.done = true
 		for ch: String in r.owned:
 			chans[ch].owner = null
-			if ch.begins_with("arm") and not chans[ch].now.get("contact", false):
-				_elbow[ch] = "out"            # (only how the next way off is drawn: straight from the body, or round)
+			# (only how the next way off is drawn: straight from the body, or round). A hand that was only on its way off
+			# the body (back to rest from the face) is off it now: its leave kept, the next gesture went straight in
+			# front of the body, across the chest - zigzags (the owner, 14.12, «схватиться за голову» after «рука на лицо»)
+			# (ONLY such a hand. One the action left ON the body - «испугался»: hands on the chest, then a phase of the
+			# body alone - keeps its leave: asked by the last phase's goal, which is empty for an arm that phase did
+			# not move, it lost it as the action ended and the law threw both hands off the chest in one step)
+			if ch.begins_with("arm") and bool(chans[ch].now.get("leaving", false)):
+				chans[ch].now["contact"] = false
+				chans[ch].now["leaving"] = false
+				_elbow[ch] = "out"
 		r.owned.clear()
 		events.append([steps, r.id, "end"])
 		return
@@ -809,6 +861,7 @@ func _next_phase(r: Run) -> void:
 		c.goal = {}
 		if ch.begins_with("arm"):
 			_still["hand_" + ch.right(1)] = 0       # (it has not arrived anywhere in this phase yet)
+			_grab_now[ch] = ph.get(ch, null) is Dictionary and bool(ph[ch].get("grab", false))
 		if not ph.has(ch):
 			continue
 		if ch.begins_with("arm"):
@@ -862,6 +915,13 @@ func _next_phase(r: Run) -> void:
 			# legs hang off the edge, the feet off the floor (at most PERCH leg lengths up)
 			var rise: float = clampf(float(c.goal["seat"]) - hem, 0.0, PERCH)
 			c.goal["drop"] = maxf(hem - float(c.goal["seat"]), 0.0) - rise
+			if view != "side":
+				# SEEN FROM THE FRONT there is no step forward: on a seat under its hips the hero keeps its feet on
+				# the floor under itself and the knees bend; on one over them the legs HANG off it, straight, the
+				# feet as far off the floor as the body went up (the owner, 15.12: a hero must sit ON a thing)
+				for f in ["foot_l", "foot_r"]:
+					if not c.goal.has(f):
+						c.goal[f] = [0.03, rise + 0.03] if rise > 0.0 else [0.05, 0.0]
 			var back: float = -0.22 if view == "side" else 0.0      # (seen from the front a shift is a move ASIDE)
 			if rise > 0.0:
 				c.goal["shift"] = back
@@ -903,6 +963,8 @@ func _next_phase(r: Run) -> void:
 				puppet.set_skin(hand, puppet.grip_skin(hand))
 			elif look == "auto":
 				puppet.release_skin(hand)
+				puppet.set_skin(hand, "", false)   # back at rest the hand is the plain one again: a finger of the gesture
+				                                   # stayed on the hanging hand (the owner, 13.12: «сбросить не сбрасывает палец»)
 			else:
 				puppet.set_skin(hand, _skin_of(hand, look))
 				if look == "fist_knuckles":
@@ -921,6 +983,7 @@ func _next_phase(r: Run) -> void:
 			var leaving: bool = bool(c.from.get("contact", false)) and not bool(c.goal.get("contact", false)) and not left_already
 			c.now["contact"] = bool(c.goal.get("contact", false)) or leaving
 			if c.goal.has("at"):
+				_pose_leave[ch] = [r, r.i] if bool(c.now.get("exact", false)) and not bool(c.goal.get("exact", false)) else []
 				c.now["exact"] = bool(c.goal.get("exact", false))
 			c.now["front"] = bool(c.goal.get("front", false))
 			c.now["hand_front"] = bool(c.goal.get("hand_front", false))
@@ -963,7 +1026,15 @@ func _next_phase(r: Run) -> void:
 					_side_goal[ch] = side_goal
 					var chain: Variant = puppet.chains[hand]
 					_over.erase(ch)
-					if side_goal != chain.side:
+					# going back to REST the arm ends straight, where the elbow's side does not show: it keeps its side and
+					# goes down the way it came; unfolding it on the way flung the arm up over the shoulder (the owner,
+					# 13.12: «при отпускании руки кидает вверх руку»). It changes once the arm hangs and no action holds it
+					# (the law below): left for the next pose, the arm hung with its elbow turned in, and the next gesture
+					# swung it over on its way - the arm twisted round (the owner, 14.12, «почесать затылок» after «потирать руки»)
+					_side_later.erase(ch)
+					if side_goal != chain.side and at_spec is String and float(c.goal.get("_side", 0.0)) == 0.0:
+						_side_later[ch] = side_goal
+					elif side_goal != chain.side:
 						if float(c.now.get("at", rest[ch]["at"]).y) >= 0.9:
 							puppet.set_bend(hand, side_goal)        # the arm is straight now: over at once, unseen
 						else:
@@ -1078,6 +1149,8 @@ func _check_reached(r: Run) -> void:
 		# (only where the place has stood still a moment: a hand following a moving head is behind it by design)
 		if r.owned.has(ch) and _steady.get(ch, false) and _still.get("hand_" + ch.right(1), 0) >= 12 				and not _floor_held.get("hand_" + ch.right(1), false):   # (a hand held up by the floor is not a miss)
 			m["miss"] = maxf(m["miss"], hand_miss(ch))
+			if OS.has_environment("MOTION_DEBUG") and hand_miss(ch) > 0.05:
+				print("MISS %d %s %.2f phase=%d handle=%s target=%s at=%s" % [steps, ch, hand_miss(ch), r.i, str(puppet.handle_position("hand_" + ch.right(1)).round()), str(puppet.target_position("hand_" + ch.right(1)).round()), str(chans[ch].now["at"])])
 
 
 func _advance_values(r: Run) -> void:
@@ -1201,12 +1274,10 @@ func _arm_at(r: Run, c: Chan, ch: String, spec: Variant) -> Vector2:
 		var on_line: Vector2 = _polar(line + swing) if swing != Vector2.ZERO else _polar(line)
 		on_line.y = lerpf(on_line.y, maxf(on_line.y, CROSS_REACH), unfold)
 		return _carry(r, c, "at", on_line)
-	var dd: float = wrapf(goal.x - from.x, -PI, PI)
 	# (a hand that may touch the body and only trembles across that line - fingers on a pipe at the chin, a strum -
 	# is not crossing the body: sent round the outside, it flew out to the side and back every time)
-	var small_on_body: bool = absf(dd) < 0.35 and bool(c.now.get("contact", false))
-	if absf(dd) > 0.05 and not small_on_body and _sweeps(from.x, from.x + dd, PI):
-		dd -= signf(dd) * TAU              # the short way would cross the body: round the outside
+	var small_on_body: bool = absf(wrapf(goal.x - from.x, -PI, PI)) < 0.35 and bool(c.now.get("contact", false))
+	var dd: float = _turn(from.x, goal.x, small_on_body)
 	var to: float = from.x + dd
 	var ang: float = lerpf(from.x, to, u)
 	var dist: float = lerpf(from.y, goal.y, u)
@@ -1331,7 +1402,8 @@ func _reach_drop(ph: Dictionary, to: String, lean_deg: float, chest_deg: float) 
 		sh.y += r * (1.0 - cos(lean))
 		sh.x += r * sin(lean) * way
 		sh.x -= 0.45 * sin(lean) * leg * way          # (the hips go back as far as the law in _apply sends them)
-	var reach: float = 0.99 * arm + 0.75 * hand_len[ch]       # a straight arm: picking a thing up, it is
+	var takes: bool = ph.get(ch, null) is Dictionary and bool(ph[ch].get("grab", false))
+	var reach: float = 0.99 * arm + (_hold_len(ch) if takes else 0.75 * hand_len[ch])       # a straight arm: picking a thing up, it is
 	var dx: float = absf(target.x - sh.x)
 	var v: float = sqrt(maxf(reach * reach - dx * dx, 0.09 * reach * reach))
 	return maxf((target.y - v - sh.y) / leg, 0.0)
@@ -1362,21 +1434,35 @@ func _fist_held(h: String) -> bool:
 	return holding.has(h) and not (holding[h] is String and holding[h] in ["open", "edge"])
 
 
+## How far below the wrist a thing sits in this hand, px: on the knob of a 3D glove (the glove hides, the knob peeps
+## from the sleeve: puppet.gd), else in the middle of the fist. (items.gd, _fist, is the same point.)
+func _hold_len(ch: String) -> float:
+	var hp: Variant = puppet.parts.get("hand_" + ch.right(1))
+	if hp != null and hp.knob != null:
+		return float(hp.knob_y) * absf(puppet.scale.x)
+	return 0.75 * hand_len[ch]
+
+
 ## A place in the scene (an item's grip): the middle of the fist goes there, the wrist a fist's length back along
 ## the way the arm reaches. Unknown, the hand stays where it hangs.
+## (A hand sent to TAKE the thing brings there the point the thing will sit on, _hold_len: with the glove's knob
+## nearer the wrist than the fist's middle, the mug jumped a quarter of an arm up into the hand - «взять», 14.12.)
 func _scene_point(ch: String, spec: Dictionary, aim: Variant) -> Vector2:
 	var s := _sign(ch)
 	var sh: Vector2 = _shoulder_at(ch, puppet.body_position())
 	var f: Variant = points.get(spec["to"], null)
 	if f == null:
-		return rest[ch]["at"] if rest.has(ch) else Vector2(0.0, 0.9)
+		# (as [out, down], like every landmark: the rest place is kept as (angle, distance), and handed back as it
+		# was it sent the hand 1.7 arm lengths out - a pair's half checked alone always missed)
+		return _cart(rest[ch]["at"]) if rest.has(ch) else Vector2(0.0, 0.9)
 	var world: Vector2 = (f as Callable).call(ch, spec) + Vector2(float(spec.get("dx", 0.0)) * s, float(spec.get("dy", 0.0))) * arm
 	var to_place: Vector2 = world - sh
 	var along: Vector2 = to_place.normalized() if to_place.length() > 0.02 * arm else Vector2(0.0, 1.0)
 	var wrist: Vector2
+	var back: float = _hold_len(ch) if _grab_now.get(ch, false) else hand_len[ch] * 0.75
 	if aim != null:
 		along = Vector2(cos(deg_to_rad(float(aim))) * s, sin(deg_to_rad(float(aim))))
-		wrist = world - along * hand_len[ch] * 0.75
+		wrist = world - along * back
 		if (wrist - sh).length() < WRIST_NEAR * arm:
 			var w_dir: Vector2 = (wrist - sh).normalized() if (wrist - sh).length() > 0.001 else along
 			wrist = sh + w_dir * WRIST_NEAR * arm
@@ -1384,7 +1470,7 @@ func _scene_point(ch: String, spec: Dictionary, aim: Variant) -> Vector2:
 		# a place nearer the shoulder than a hand's length (the rim of a big wheel turned up to it): the wrist does
 		# not go back THROUGH the shoulder to the other side of it, where its way flipped and the hand flew round
 		# the outside and back; it stays a little out, the hand on the place's side
-		wrist = sh + along * maxf(to_place.length() - hand_len[ch] * 0.75, WRIST_NEAR * arm)
+		wrist = sh + along * maxf(to_place.length() - back, WRIST_NEAR * arm)
 	var d: Vector2 = (wrist - sh).limit_length(0.995 * arm)      # out of reach: as far as the arm goes, that way
 	return Vector2(d.x * s, d.y) / arm
 
@@ -1427,7 +1513,10 @@ func _apply() -> void:
 		_walk_side = _gait["swing"]
 	_walk_w = move_toward(_walk_w, 1.0 if not _gait.is_empty() and not _gait["stopping"] else 0.0, DT / 0.3)
 	var tt := float(steps)
-	var w: float = life * 0.035 * leg * sin(tt * TAU / 600.0)     # weight from foot to foot, every 10 s
+	# (breathing sways only a body that stands: one lying or sitting on the floor, rocked by it, lifted and dropped its
+	# far end - it hovered and shook over the floor, the owner, 14.12: «парит из-за Дыхания»)
+	var still_w: float = 1.0 - _free_w
+	var w: float = life * still_w * 0.035 * leg * sin(tt * TAU / 600.0)     # weight from foot to foot, every 10 s
 	body.x += float(lg["shift"]) * leg * (facing if view == "side" else 1.0) + w
 	# leaning or bending, the hips go the other way so the weight stays over the feet (law)
 	if not _seated and not phys.airborne:
@@ -1448,7 +1537,7 @@ func _apply() -> void:
 	_balance = move_toward(_balance, over, 4.0 * leg * DT)
 	body.x += _balance
 	body.x = clampf(body.x, phys.walls.x, phys.walls.y)
-	var lean: float = float(bd["lean"]) + life * 1.2 * sin(tt * 0.045) + _lean_fix
+	var lean: float = float(bd["lean"]) + life * still_w * 1.2 * sin(tt * 0.045) + _lean_fix
 	if _walk_w > 0.0 and not _gait_look.is_empty():
 		# a waddle rocks over the standing foot; a drunk's lean wanders
 		var foot_sign: float = 1.0 if _walk_side == "foot_r" else -1.0
@@ -1493,8 +1582,10 @@ func _apply() -> void:
 		skirt.goal = clampf(-deg_to_rad(lean) * plumb, skirt.lo, skirt.hi) if cloth != null else 0.0
 	# (a standing body that leans bends its chest half as much again; a body with free legs lies as it is written)
 	_free_w = move_toward(_free_w, 1.0 if bool(lg.get("free", false)) else 0.0, DT / 0.3)
+	_lie_w = _free_w * smoothstep(30.0, 60.0, absf(lean))
 	p.set_handle_angle("chest", float(bd["chest"]) + 0.5 * float(bd["lean"]) * (1.0 - _free_w))
-	p.set_handle_angle("head", float(hd["tilt"]) + life * 2.5 * sin(tt * 0.07))
+	p.set_handle_angle("head", float(hd["tilt"]) + life * (1.0 - _free_w) * 2.5 * sin(tt * 0.07))     # (a lying head does not look about)
+	p.idle_gain = 1.0 - _free_w                      # (nor does a lying body lift itself with every breath)
 	# the head drawn into the collar (+) or stretched up (-), in shares of its height; the shoulders raised (+) or
 	# dropped (-) in arm lengths, capped so the arm never leaves its socket by more than a puppet's joint allows
 	var kk: float = maxf(absf(p.scale.y), 0.001)
@@ -1559,7 +1650,14 @@ func _apply() -> void:
 			if arm_chain.end.over != null:
 				arm_chain.end.over.z_index = arm_chain.b.z + 3 + lift_z
 		var exact: bool = c.owner != null and bool(c.now.get("exact", false))
-		var where: Vector2 = _cart(_stretch(ch, c.now["at"]) if exact else _fold_limit(_stretch(ch, c.now["at"])))
+		var pl: Array = _pose_leave.get(ch, [])
+		var off_pose: bool = c.owner != null and not pl.is_empty() and pl[0] == c.owner and pl[1] == c.owner.i
+		_law_w[ch] = 0.0 if exact or off_pose else move_toward(float(_law_w.get(ch, 1.0)), 1.0, DT / POSE_LEAVE)
+		var law: float = smoothstep(0.0, 1.0, float(_law_w[ch]))
+		var reach_at: Vector2 = _stretch(ch, c.now["at"])
+		var where: Vector2 = _cart(reach_at) if exact else _cart(_fold_limit(reach_at))
+		if not exact and law < 1.0:
+			where = _cart(reach_at).lerp(where, law)
 		if _walk_w > 0.0 and c.owner == null:        # arms swing against the legs while walking
 			var same: float = 1.0 if _walk_side.right(1) == ch.right(1) else -1.0
 			var phase: float = -same * cos(PI * _walk_u) * _walk_w      # the arm on the swinging leg's side goes back
@@ -1573,8 +1671,11 @@ func _apply() -> void:
 			else:
 				where.y -= 0.03 * size * absf(phase)
 		var target: Vector2 = _shoulder_at(ch, body) + Vector2(where.x * s, where.y) * arm
-		if not c.now.get("contact", false) and not exact and view != "side":     # in profile arms pass before and behind the body
-			target = _out_of_body(target, s, ch)
+		if not c.now.get("contact", false) and not exact and view != "side" and _lie_w < 1.0:     # in profile arms pass before and behind the body
+			# (a body that LIES: the arm of the upper shoulder hangs down across the chest, and that is where it
+			# belongs, draped over him. Moved out of the body it went up into the air over him, and as the hand was
+			# right on the chest's edge it was thrown over and back every couple of seconds: «рука крутится», 14.12)
+			target = target.lerp(_out_of_body(target, s, ch), (1.0 - _lie_w) * law)
 		# a thing carried with both hands is HELD: hands no action moves stay on its sides, where it is carried
 		# (law). Without it the arms hang and the crate floats between them.
 		var carrying: bool = c.owner == null and carry_spec.has(ch)
@@ -1596,6 +1697,9 @@ func _apply() -> void:
 				law_side = _rest_side[ch]
 			elif c.owner == null and _walk_w > 0.5 and float(_gait_look.get("bend", 0.0)) > 0.3:
 				law_side = _rest_side[ch]
+			if c.owner == null and _side_later.has(ch):
+				_side_goal[ch] = _side_later[ch]       # back at rest: the arm's own side now (straightening: _stretch)
+				_side_later.erase(ch)
 			var want_side: float = law_side if law_side != null else float(_side_goal.get(ch, _rest_side[ch]))
 			var ov: Array = _over.get(ch, [])
 			var planned: bool = not ov.is_empty() and not ov[3] and ov[0] == c.owner     # (it goes over half way: _arm_at)
@@ -1612,10 +1716,20 @@ func _apply() -> void:
 			target = target.lerp(knee + Vector2(0.15 * hand_len[ch] * s, -0.7 * hand_len[ch]), smoothstep(0.0, 1.0, _on_knee[ch]))
 		var gap: float = maxf(FLOOR_GAP * arm, 1.9 * hand_len[ch])     # the whole hand stays above the floor
 		gap = maxf(gap, 0.8 * hand_len[ch] + float(hold_low.get(h, 0.0)))   # ...and what it holds (a mug under the fist)
+		# (a hand going down to TAKE a thing off the floor goes as low as the thing's handle: kept a whole hand above
+		#  the floor it stopped over the mug, and the mug jumped up into it - «взять», 14.12)
+		if c.owner != null and _grab_now.get(ch, false) and not holding.has(h):
+			gap = maxf(FLOOR_GAP * arm, _hold_len(ch))
+		# (a body that LIES has its lower shoulder on the floor: the arm from it lies along the body ON the floor, the
+		# hand flat. Kept a whole hand above the floor, it rose from the shoulder up to the middle of the body and
+		# could not be laid straight: the owner, 14.12)
+		gap = lerpf(gap, 0.35 * hand_len[ch] + float(hold_low.get(h, 0.0)), _lie_w)
 		# (a thing just taken hold of from the floor raises the limit at once; the hand goes up to it smoothly, not
 		# in one step: it was a jump of a seventh of an arm the moment a crate was gripped)
 		var g0: float = _gap_now.get(h, gap)
-		gap = gap if gap <= g0 else move_toward(g0, gap, GAP_RISE * arm * DT)
+		# (...and falls smoothly too: let go of at the floor, the mug's room under the hand went in one step and the hand
+		#  dropped a fifth of itself in one frame - a twitch at the very end of «положить», 14.12)
+		gap = move_toward(g0, gap, GAP_RISE * arm * DT)
 		_gap_now[h] = gap
 		_floor_held[h] = target.y > floor_y - gap
 		# it slows down as it comes to the floor instead of stopping dead on it (a hard stop is a jerk): over the
@@ -1644,14 +1758,18 @@ func _apply() -> void:
 		p.set_squeeze(h, 1.0 if drawn_edge else lerpf(1.0, EDGE_WIDTH, smoothstep(0.0, 1.0, _edge_w[h])))
 		# how sharply the hand is SENT (the action's own curve, not the springs' answer to a landing)
 		var aim: Vector2 = target - _shoulder_at(ch, body)          # sent, from its shoulder
-		if _aim.has(h) and _steady.get(ch, false) and c.owner != null:     # (what a law does after the action is not its path)
+		# (nor what the FLOOR does to a body it holds - free legs: a hand it keeps up while the body kneels down to
+		# it, or turns over it getting up, is moved by the body, not sent by the action; its way and its jolts
+		# there are the law's. A STANDING hero's hand going down to the floor is measured as ever: «взять»)
+		var on_floor: bool = bool(_floor_held.get(h, false)) and bool(chans["legs"].now.get("free", false))
+		if _aim.has(h) and _steady.get(ch, false) and c.owner != null and not on_floor:     # (what a law does after the action is not its path)
 			m["travel"] += aim.distance_to(_aim[h]) / arm
 		if _aim.has(h):
 			var v: Vector2 = (aim - _aim[h]) / DT
 			_still[h] = 0 if (aim - _aim[h]).length() > 0.004 * arm else _still.get(h, 0) + 1
-			if _aim_vel.has(h):
+			if _aim_vel.has(h) and not on_floor and not bool(_floor_was.get(h, false)):
 				m["accel"] = maxf(m["accel"], (v - _aim_vel[h]).length() / DT / arm)
-				if OS.has_environment("ACCEL_DEBUG") and (v - _aim_vel[h]).length() / DT / arm > 300.0:
+				if OS.has_environment("ACCEL_DEBUG") and (v - _aim_vel[h]).length() / DT / arm > 300.0 and not on_floor and not bool(_floor_was.get(h, false)):
 					print("ACCEL %d %s %.0f aim=%s target=%s holding=%s body=%s lean=%.1f chest=%.1f" % [steps, h, (v - _aim_vel[h]).length() / DT / arm, str((aim / arm).snapped(Vector2(0.01, 0.01))), str(target.round()), str(holding.get(h, null)), str(body.round()), float(chans["body"].now["lean"]), float(chans["body"].now["chest"])])
 				if OS.has_environment("MOTION_DEBUG") and (v - _aim_vel[h]).length() / DT / arm > 600.0:
 					var r0: Run = chans[ch].owner
@@ -1659,6 +1777,7 @@ func _apply() -> void:
 						str(c.now["at"]), r0.i if r0 else -1, r0.t if r0 else -1.0, str(c.now.get("contact")), str(_straight.get(ch)), _elbow[ch]])
 			_aim_vel[h] = v
 		_aim[h] = aim
+		_floor_was[h] = on_floor
 	# running, the free hands are fists
 	for ch in ["arm_l", "arm_r"]:
 		var h: String = "hand_" + ch.right(1)
@@ -1691,15 +1810,49 @@ func _apply() -> void:
 	# FREE LEGS: nothing holds the body up but the floor. Whatever part is lowest lies ON it: the whole body is
 	# lifted by as much as that part would be under (one law for lying, sitting on the ground, a leg in the air)
 	if bool(lg.get("free", false)):
+		# (not the arms: a hand is kept just over the floor by its own law, so a hanging hand's fingertips were
+		# always the lowest part, right ON the floor - the body never fell, it hung over the floor on that hand, and
+		# shook with it: the owner, 14.12, «он парит», «лежит и прыгает»)
+		if _arm_parts.is_empty():
+			for hh: String in ["hand_l", "hand_r"]:
+				if p.chains.has(hh):
+					for q: Variant in [p.chains[hh].a, p.chains[hh].b, p.chains[hh].end]:
+						_arm_parts[str(q.name)] = true
+			# Nor the HEAD and what is on it: it sits on a spring the body's own jolts shake. Thrown up by the floor,
+			# the body left the head behind; the head swung down under the floor; the floor threw the body up again -
+			# for ever, 44 px a step (the owner, 14.12: «лежит и дёргается, крутится на руках»)
+			for key: String in p.parts:
+				var up: Variant = p.parts[key]
+				while up != null:
+					if str(up.name) == "head":
+						_arm_parts[key] = true
+						break
+					up = up.parent
 		var all_under := -INF
 		for part: String in p.parts:
-			all_under = maxf(all_under, _lowest(part) - floor_y)
+			if not _arm_parts.has(part):
+				all_under = maxf(all_under, _lowest(part) - floor_y)
 		var all_next: float = all_under + maxf(all_under - _all_under_was, 0.0) if _all_under_was > -INF else all_under
 		_all_under_was = all_under
+		# and nothing holds it ABOVE the floor either: it falls (speeding up, as a body does) till its lowest part lies
+		# on it. Before, it only eased back to its own height at a walking pace: a hero falling on his back hung in
+		# the air over the floor and shook there (the owner, 14.12: «он парит и трясётся»)
 		if all_next > 0.0:
-			_lift_fix += minf(all_next, 0.2 * leg)
-		elif all_under < -0.02 * leg:
-			_lift_fix = move_toward(_lift_fix, 0.0, 0.5 * leg * DT)
+			# (deep under it - a body falling fast - at once, so it stops ON the floor; a hair under it: eased over a
+			# few steps, so a part that only trembles on its spring cannot throw the whole body)
+			_lift_fix += minf(all_next if all_next > 0.03 * leg else all_next * 0.25, 0.2 * leg)
+			_fall_v = 0.0
+		elif float(lg["drop"]) >= -0.02 and all_under < -0.005 * leg:
+			_fall_v = minf(_fall_v + FALL_G * leg * DT, FALL_MAX * leg)
+			_lift_fix -= minf(_fall_v * DT, -all_under)
+		elif float(lg["drop"]) < -0.02:
+			# (a body the pose LIFTS off the floor - a flying kick, a hero held up in the master - stays up there: it
+			# only falls from its own height or lower. Falling always, he could not be lifted at all, 14.12)
+			_fall_v = 0.0
+			if _lift_fix < 0.0 or all_under < -0.02 * leg:
+				_lift_fix = move_toward(_lift_fix, 0.0, (2.0 if _lift_fix < 0.0 else 0.5) * leg * DT)
+		else:
+			_fall_v = 0.0
 		_lean_fix = move_toward(_lean_fix, 0.0, 20.0 * DT)
 		hips_next = -INF
 		hips_under = 0.0
@@ -1707,6 +1860,7 @@ func _apply() -> void:
 		under = 0.0
 	else:
 		_all_under_was = -INF
+		_fall_v = 0.0
 	if hips_next > 0.0:
 		_lift_fix += minf(hips_next, 0.1 * leg)
 	elif hips_under < -0.03 * leg:
@@ -1790,8 +1944,11 @@ func _measure() -> void:
 		var hand: Variant = p.parts[h]
 		var mid: Vector2 = hand.node.to_global(hand.center)
 		var tip: Vector2 = hand.node.to_global(hand.center * 1.6)
-		# into the body without leave
-		if not chans[ch].now.get("contact", false) and view != "side" and _on_knee.get(ch, 0.0) < 0.3:
+		# into the body without leave: only where the LAW keeps it out (_out_of_body). An arm written in angles is
+		# "exact" - its hand in front of the chest is the pose itself (a clap, a beckoning hand) - and a body that
+		# lies has an arm draped over it; measured all the same, every frontal gesture was a fault
+		var posed: bool = float(_law_w.get(ch, 1.0)) < 1.0      # (and on its way out of such a pose)
+		if not chans[ch].now.get("contact", false) and not posed and _lie_w < 1.0 and view != "side" and _on_knee.get(ch, 0.0) < 0.3:
 			for name in ["chest", "pelvis"]:
 				var part: Variant = p.parts.get(name)
 				var local: Vector2 = part.node.to_local(mid)
@@ -1811,7 +1968,9 @@ func _measure() -> void:
 			var hd_w: Vector2 = hand.node.global_position
 			# (only a hand that has arrived at a place away from the body: a hand at the face has its elbow in front
 			# of the chest by design, and one on its way there or back passes through it)
-			if hd_w.y < sh_w.y - 0.1 * arm and _elbow.get(ch, "out") == "out" and _still.get(h, 0) >= 10:
+			# (nor an arm written in ANGLES: its elbow is where it was put, by eye - arms crossed before the face to
+			# block a blow; the measure is for an elbow the engine chose)
+			if hd_w.y < sh_w.y - 0.1 * arm and _elbow.get(ch, "out") == "out" and _still.get(h, 0) >= 10 and not posed:
 				var inward: float = -(el_w.x - sh_w.x) * _sign(ch) / arm
 				if OS.has_environment("MOTION_DEBUG") and inward > 0.25 and steps % 4 == 0:
 					print("CROSS %d %s elbow %.2f inside; side=%.0f bend=%s rule=%s" % [steps, ch, inward, chain.side, chain.bend_mode, _elbow.get(ch)])
@@ -1847,6 +2006,11 @@ func _measure() -> void:
 	# below the floor, out of the picture
 	for part: String in p.parts:
 		if part.begins_with("foot"):
+			continue
+		# (a body the FLOOR holds - free legs: lying, fallen - is kept on it by its trunk and legs; its arms and
+		# its head are left out of that law on purpose (_arm_parts: held too, the body hung on a hand and shook), so
+		# the arm it lies on is under the line by design, not by a fault)
+		if bool(chans["legs"].now.get("free", false)) and _arm_parts.has(part):
 			continue
 		var low := _lowest(part)
 		var allowed: float = maxf(floor_y, _rest_low[part]) + 0.04 * leg
@@ -1900,6 +2064,16 @@ func _lowest(part: String) -> float:
 	var p: Variant = puppet.parts[part]
 	if part == "skirt" and cloth != null:
 		return cloth.lowest_world()
+	if p.get("h3d") != null:
+		# a 3D glove: its box is a square with room for a hand turned any way (puppet.gd), far lower than the hand that
+		# is drawn. What is drawn: holding a thing, only the knob under the sleeve; a fist, a palm and a bit long (the
+		# picture's own used rows, measured 14.12); an open hand, down to its fingertips.
+		var far: float = 2.0
+		if p.knob != null and p.knob.visible:
+			far = p.knob_y * 1.67 / maxf(p.center.y, 0.001)
+		elif str(p.h3d.look).begins_with("fist"):
+			far = 1.3
+		return maxf(p.node.global_position.y, p.node.to_global(p.center * far).y)
 	if _limbs.has(part):
 		return maxf(p.node.global_position.y, p.node.to_global(p.center * 2.0).y)
 	return _world_box(part).end.y
@@ -2037,9 +2211,7 @@ func _off_line(ch: String, at: Vector2) -> Vector2:
 func _way(ch: String, a: Vector2, b: Vector2, straight: bool) -> float:
 	if straight:
 		return _cart(a).distance_to(_cart(b))
-	var dd: float = wrapf(b.x - a.x, -PI, PI)
-	if absf(dd) > 0.05 and _sweeps(a.x, a.x + dd, PI):
-		dd -= signf(dd) * TAU                 # round the outside, as the hand is sent
+	var dd: float = _turn(a.x, b.x, false)     # the way round the hand is sent (_arm_at)
 	var to: float = a.x + dd
 	var crossing: float = _edge_between(ch, a.x, to)
 	var crosses: bool = view != "side" and crossing < maxf(a.x, to) and absf(to - a.x) > deg_to_rad(4.0)
@@ -2181,6 +2353,27 @@ func _carry(r: Run, c: Chan, key: String, v: Variant) -> Variant:
 	if v is Vector2 and v0 is Vector2:
 		return v + v0 * h
 	return v
+
+
+## Which way round a hand goes from angle a to angle b (rad, signed). The short way, unless it would cross the
+## body: then round the outside. A hand already across the body line (at the face from inside, a finger raised in
+## front of the chest) comes and goes in front of the body: sent round the outside, it flew over the head in a full
+## circle (the owner, 13.12: «рука даёт круг через внешнюю сторону»). And there, from the hanging hand up to the
+## head is nearly half a turn either way: the short way was chosen by a fraction of a degree of where the hand
+## had settled, so the same gesture went now one way, now the other. Nearly half a turn always goes round the
+## outside, the arm raised at the side: sent in front, both hands crossed the chest on the way to the head
+## (the owner, 14.12, «схватиться за голову»: «руки зигзагами внутрь»).
+static func _turn(a: float, b: float, small_on_body: bool) -> float:
+	var dd: float = wrapf(b - a, -PI, PI)
+	if absf(dd) <= 0.05 or small_on_body:
+		return dd
+	var inside: bool = _sweeps(a, a + dd, PI)
+	if cos(a) < -0.2 or cos(b) < -0.2:
+		if absf(dd) > 2.5 and inside:
+			dd -= signf(dd) * TAU
+	elif inside:
+		dd -= signf(dd) * TAU
+	return dd
 
 
 ## Whether going from angle a to angle b (the way given) passes the direction x.

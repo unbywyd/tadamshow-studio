@@ -87,6 +87,13 @@ var screen_rot := 0.0          # the hand's rotation on the screen (rad), for a 
 var cam_right := Vector3.RIGHT
 var view_axis := Vector3.BACK   # toward the camera: a turn about it turns the picture
 var mirror_roll := false        # (a left hand: its rolls the other way round)
+# a new look comes over BLEND s, not in one frame: the palm jumped at the start of every gesture (the owner, 13.12:
+# «когда нажимаю плей резко ладони дергаются»)
+const BLEND := 0.15
+var _shown: Dictionary = {}     # the pose drawn now (blended)
+var _from: Dictionary = {}
+var _to: Dictionary = {}
+var _bt := 1.0
 
 ## `left`: the model of an anatomical left hand. k: the picture's scale (the sleeve rule).
 func _init(left: bool, scale_k: float) -> void:
@@ -170,21 +177,60 @@ func set_pose(name: String) -> void:
 		return
 	look = name
 	if custom.is_empty():
-		_apply(LOOKS.get(name, POSES[""]))
+		_go(LOOKS.get(name, POSES[""]))
 
 ## The master's «Кисть»: this pose now, whatever look the hero asks for; {} gives the hand back to its look.
 func set_custom(p: Dictionary) -> void:
 	custom = p
-	_apply(p if not p.is_empty() else LOOKS.get(look, POSES[""]))
+	_go(p if not p.is_empty() else LOOKS.get(look, POSES[""]))
 
 ## The hand's rotation on the screen changed (rad): a thumb that points up is re-aimed.
 func set_screen_rot(r: float) -> void:
 	if absf(wrapf(r - screen_rot, -PI, PI)) < 0.03:
 		return
 	screen_rot = r
-	_apply(custom if not custom.is_empty() else LOOKS.get(look, POSES[""]))
+	if _bt >= 1.0:
+		_apply(custom if not custom.is_empty() else LOOKS.get(look, POSES[""]))
+
+## To pose `p` over BLEND s from the one drawn now (the first one: at once).
+func _go(p: Dictionary) -> void:
+	if _shown.is_empty():
+		_bt = 1.0
+		_apply(p)
+		return
+	_from = _shown.duplicate(true)
+	_to = p
+	_bt = 0.0
+
+
+func _process(delta: float) -> void:
+	if _bt >= 1.0:
+		return
+	_bt = minf(_bt + delta / BLEND, 1.0)
+	_apply(_to if _bt >= 1.0 else _mix(_from, _to, smoothstep(0.0, 1.0, _bt)))
+
+
+## Two poses mixed: the turns (the short way round) and each finger's bends; the rest is the new pose's.
+static func _mix(a: Dictionary, b: Dictionary, u: float) -> Dictionary:
+	var out := b.duplicate(true)
+	for key: String in ["roll", "pitch", "turn", "together"]:
+		var x := float(a.get(key, 0.0))
+		var y := float(b.get(key, 0.0))
+		if key == "roll":
+			y = x + wrapf(y - x, -180.0, 180.0)
+		out[key] = lerpf(x, y, u)
+	for f: String in FINGERS:
+		var fa: Array = a.get(f, [])
+		var fb: Array = b.get(f, [])
+		var m: Array = []
+		for i in maxi(fa.size(), fb.size()):
+			m.append(lerpf(float(fa[i]) if i < fa.size() else 0.0, float(fb[i]) if i < fb.size() else 0.0, u))
+		out[f] = m
+	return out
+
 
 func _apply(p: Dictionary) -> void:
+	_shown = p
 	var roll := float(p.get("roll", 0))
 	var free: bool = bool(p.get("free", false))     # (made in «Кисть»: as made, none of the automatic turns)
 	# a thumbs up shows its curled fingers to us, the thumb on top - the classic «класс» (the owner, 28.11); only a
@@ -208,8 +254,12 @@ func _apply(p: Dictionary) -> void:
 	if not hanging and not free:
 		# a hand across the body (it points toward the middle, on the chest): the palm faces the body, so we see its
 		# back, whatever the gesture (the owner, 28.11: «на груди всегда тыльная»)
-		var inward := Vector2(0.0, 1.0).rotated(screen_rot).x * (-1.0 if mirror_roll else 1.0)
-		if inward > (0.45 if across else 0.6):
+		var points := Vector2(0.0, 1.0).rotated(screen_rot)
+		var inward := points.x * (-1.0 if mirror_roll else 1.0)
+		# (...but a hand held UP is not one on the chest: in a high five the taller one's hand leaned to its own head
+		#  and turned its back to us beside the other's palm - the owner, 14.12: «у одного норм, у другого тыльная»)
+		var raised: bool = -points.y > (0.75 if across else 0.65)
+		if inward > (0.45 if across else 0.6) and not raised:
 			roll = 0.0
 			across = true
 		else:

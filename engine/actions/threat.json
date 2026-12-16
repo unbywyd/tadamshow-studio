@@ -1,0 +1,105 @@
+{
+ "id": "threat",
+ "title": "угроза пальчиком",
+ "group": "gesture",
+ "params": {
+  "side": "left"
+ },
+ "hands": {
+  "threat_hand": {
+   "free": true,
+   "index": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "middle": [
+    75.0,
+    95.0,
+    60.0
+   ],
+   "pinky": [
+    75.0,
+    95.0,
+    60.0
+   ],
+   "pitch": 5.0,
+   "ring": [
+    75.0,
+    95.0,
+    60.0
+   ],
+   "roll": 180.0,
+   "thumb": [
+    45.0,
+    45.0,
+    35.0
+   ],
+   "together": 0.0,
+   "turn": -34.0
+  }
+ },
+ "phases": [
+  {
+   "time": 0.25,
+   "arm_r": {
+    "raise": 62,
+    "elbow": 121,
+    "look": "threat_hand",
+    "front": false,
+    "shoulder": 0
+   },
+   "head": -3
+  },
+  {
+   "time": 1.5,
+   "arm_r": {
+    "raise": {
+     "base": 54,
+     "amp": 9,
+     "rate": 2,
+     "phase": 0.25
+    },
+    "elbow": {
+     "base": 115,
+     "amp": 7,
+     "rate": 2,
+     "phase": 0.25
+    },
+    "look": "threat_hand",
+    "front": false,
+    "shoulder": 0
+   }
+  },
+  {
+   "time": 0.1,
+   "ease": "linear",
+   "_back": true,
+   "arm_r": {
+    "raise": 38,
+    "elbow": 75,
+    "look": "threat_hand",
+    "front": false,
+    "shoulder": 0
+   }
+  },
+  {
+   "time": 0.1,
+   "ease": "linear",
+   "_back": true,
+   "arm_r": {
+    "raise": 22,
+    "elbow": 35,
+    "look": "threat_hand",
+    "front": false,
+    "shoulder": 0
+   }
+  },
+  {
+   "name": "return",
+   "time": 0.15,
+   "arm_r": "rest",
+   "head": "rest"
+  }
+ ]
+}

@@ -27,25 +27,39 @@
      "phase": 0.5
     }
    },
-   "arms": {
-    "at": {
-     "base": [
-      0.3,
-      0.45
-     ],
-     "amp": [
-      0.12,
-      -0.12
-     ],
-     "rate": 1.0
-    },
-    "look": "fist"
-   },
    "head": {
     "base": 0,
     "amp": 8,
     "rate": 1.0,
     "phase": 0.25
+   },
+   "arm_r": {
+    "raise": {
+     "base": 30,
+     "amp": 9,
+     "rate": 1.0
+    },
+    "elbow": {
+     "base": -78,
+     "amp": -14,
+     "rate": 1.0
+    },
+    "look": "fist"
+   },
+   "arm_l": {
+    "raise": {
+     "base": 30,
+     "amp": 9,
+     "rate": 1.0,
+     "phase": 0.5
+    },
+    "elbow": {
+     "base": -78,
+     "amp": -14,
+     "rate": 1.0,
+     "phase": 0.5
+    },
+    "look": "fist"
    }
   },
   {

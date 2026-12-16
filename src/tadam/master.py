@@ -23,6 +23,8 @@ A small server on 127.0.0.1 serves:
 from __future__ import annotations
 
 import json
+import os
+import time
 import re
 import shutil
 import urllib.parse
@@ -32,6 +34,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from tadam import proof, workshop
+from tadam.jsonfile import write_json
 from tadam.paths import engine_dir
 from tadam.world import World, read_json, write_json
 
@@ -291,6 +294,10 @@ def save_files(root: Path, files: dict, keep_old: list | None = None, core: bool
 
 def make_handler(root: Path, hero: str | None, engine: dict[str, Path], core: bool = False):
     now = {"root": root.resolve(), "hero": hero}
+    stage_now: dict = {}                 # what the master page last said is on its stage (/live/now)
+    takes: list = []                     # the owner's takes (Space held), the last 30: GET /live/take[/<n>]
+    batch: dict = {}                     # «Передать Claude»: his takes in order, one movement (GET /live/batch)
+    _batch_dir = Path(os.environ.get("TADAM_CONFIG_DIR") or Path.home() / ".tadam") / "batches"
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):            # (quiet: the page asks for many files)
@@ -333,9 +340,39 @@ def make_handler(root: Path, hero: str | None, engine: dict[str, Path], core: bo
                 return self._file(engine["pack"])
             if p == "/recipe.json":
                 try:
-                    return self._json(workshop.web_recipe(root, now["hero"], base_url="/world", proof_url="/proof", core=core))
+                    recipe = workshop.web_recipe(root, now["hero"], base_url="/world", proof_url="/proof", core=core)
+                    recipe["workshop"]["live"] = "/live/actions"     # (the engine looks there every second: see below)
+                    return self._json(recipe)
                 except Exception as e:          # (a broken world: the page says why)
                     return self._json({"error": str(e)}, 500)
+            # LIVE ACTIONS (the owner, 13.12: «ты меняешь — я сразу вижу»): the actions the master edits (the core
+            # library with --core, else the world's) as names and modified times; the engine asks every second and takes
+            # a changed file at once (it plays again) - no page reload, no new pack.
+            if p == "/live/batch":
+                return self._json(batch or {"empty": "nothing handed over yet: «Передать Claude» on the master page"})
+            if p == "/live/take" or p.startswith("/live/take/"):
+                if not takes:
+                    return self._json({"empty": "no take yet: hold Space on the master page while moving the dots"})
+                want = p[len("/live/take/"):]
+                if want == "list":
+                    return self._json([{"n": t.get("n"), "seconds": t.get("seconds"), "poses": len(t.get("frames", [])), "at": t.get("at"), "action": t.get("action")} for t in takes])
+                hit = [t for t in takes if str(t.get("n")) == want] if want else takes[-1:]
+                return self._json(hit[0] if hit else {"error": f"no take {want}"}, 200 if hit else 404)
+            if p == "/live/now":                 # what the owner has on the stage now (the engine posts it, Claude reads)
+                return self._json(stage_now or {"empty": "the master page has not said anything yet"})
+            if p == "/live/actions" or p.startswith("/live/actions/"):
+                lib = (engine_dir() / "actions") if core else (root / "actions")
+                name = p[len("/live/actions/"):] if p.startswith("/live/actions/") else ""
+                if not name:
+                    files = {f.name: str(f.stat().st_mtime_ns) for f in sorted(lib.glob("*.json")) if not f.name.endswith(".check.json")} if lib.is_dir() else {}
+                    q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                    want = [n for n in ",".join(q.get("get", [])).split(",") if n in files]
+                    # (?get=a.json,b.json: those files' texts in the same answer - one request for a whole batch)
+                    texts = {n: (lib / n).read_text(encoding="utf-8") for n in want}
+                    return self._json({"files": files, "texts": texts} if want else {"files": files})
+                if not re.fullmatch(r"[a-z][a-z0-9_]{0,59}\.json", name):
+                    return self._send(b"no", "text/plain", 403)
+                return self._file(lib / name)
             if p == "/usage":
                 q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
                 aid = (q.get("action") or [""])[0]
@@ -358,11 +395,32 @@ def make_handler(root: Path, hero: str | None, engine: dict[str, Path], core: bo
 
         def do_POST(self) -> None:
             p = urllib.parse.urlsplit(self.path).path
-            if p not in ("/save", "/switch"):
+            if p not in ("/save", "/switch", "/live/now", "/live/take", "/live/batch"):
                 return self._send(b"not found", "text/plain", 404)
             try:
                 n = int(self.headers.get("content-length") or 0)
                 body = json.loads(self.rfile.read(min(n, 8 << 20)).decode("utf-8")) if n else {}
+                if p == "/live/batch":
+                    batch.clear()
+                    batch.update(body if isinstance(body, dict) else {})
+                    batch["at"] = time.strftime("%H:%M:%S")
+                    try:                     # (kept on disk too, every one: a restart of the master lost his takes)
+                        _batch_dir.mkdir(parents=True, exist_ok=True)
+                        write_json(_batch_dir / ("batch-%s.json" % time.strftime("%Y%m%d-%H%M%S")), batch, indent=None)
+                    except OSError:
+                        pass
+                    return self._json({"ok": True})
+                if p == "/live/take":
+                    if isinstance(body, dict) and isinstance(body.get("frames"), list):
+                        body["at"] = time.strftime("%H:%M:%S")
+                        takes.append(body)
+                        del takes[:-30]
+                    return self._json({"ok": True})
+                if p == "/live/now":
+                    stage_now.clear()
+                    stage_now.update(body if isinstance(body, dict) else {})
+                    stage_now["at"] = time.strftime("%H:%M:%S")
+                    return self._json({"ok": True})
                 if p == "/switch":
                     worlds = workshop.known_worlds(now["root"])
                     i = body.get("n")

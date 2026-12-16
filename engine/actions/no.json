@@ -1,0 +1,172 @@
+{
+ "id": "no",
+ "title": "нет (пальцем)",
+ "group": "gesture",
+ "params": {
+  "side": "left"
+ },
+ "hands": {
+  "no_hand": {
+   "free": true,
+   "index": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "middle": [
+    75.0,
+    95.0,
+    60.0
+   ],
+   "pinky": [
+    75.0,
+    95.0,
+    60.0
+   ],
+   "pitch": 5.0,
+   "ring": [
+    75.0,
+    95.0,
+    60.0
+   ],
+   "roll": 180.0,
+   "thumb": [
+    45.0,
+    45.0,
+    35.0
+   ],
+   "together": 0.0,
+   "turn": -34.0
+  }
+ },
+ "phases": [
+  {
+   "time": 0.22,
+   "ease": "in",
+   "arm_r": {
+    "raise": 4,
+    "elbow": -60,
+    "wrist": -5,
+    "look": "no_hand",
+    "front": false,
+    "shoulder": 0
+   }
+  },
+  {
+   "time": 0.18,
+   "ease": "linear",
+   "arm_r": {
+    "raise": 5,
+    "elbow": -122,
+    "wrist": -5,
+    "look": "no_hand",
+    "front": false,
+    "shoulder": 0
+   }
+  },
+  {
+   "time": 0.2,
+   "ease": "out",
+   "arm_r": {
+    "raise": -29,
+    "elbow": -152,
+    "wrist": -5,
+    "look": "no_hand",
+    "front": false,
+    "shoulder": 0
+   }
+  },
+  {
+   "time": 1.5,
+   "arm_r": {
+    "raise": -29,
+    "elbow": -152,
+    "wrist": {
+     "base": -5,
+     "amp": 36,
+     "rate": 1.6
+    },
+    "look": "no_hand",
+    "front": false,
+    "shoulder": 0
+   }
+  },
+  {
+   "time": 0.12,
+   "ease": "in",
+   "arm_r": {
+    "raise": -23,
+    "elbow": -133,
+    "wrist": -5,
+    "look": "no_hand",
+    "front": false,
+    "shoulder": 0
+   }
+  },
+  {
+   "time": 0.1,
+   "ease": "linear",
+   "arm_r": {
+    "raise": -6,
+    "elbow": -124,
+    "wrist": -5,
+    "look": "no_hand",
+    "front": false,
+    "shoulder": 0
+   }
+  },
+  {
+   "time": 0.1,
+   "ease": "linear",
+   "arm_r": {
+    "raise": 15,
+    "elbow": -109,
+    "wrist": -5,
+    "look": "no_hand",
+    "front": false,
+    "shoulder": 0
+   }
+  },
+  {
+   "time": 0.1,
+   "ease": "linear",
+   "arm_r": {
+    "raise": 28,
+    "elbow": -86,
+    "wrist": -5,
+    "look": "no_hand",
+    "front": false,
+    "shoulder": 0
+   }
+  },
+  {
+   "time": 0.1,
+   "ease": "linear",
+   "arm_r": {
+    "raise": 32,
+    "elbow": -63,
+    "wrist": -5,
+    "look": "no_hand",
+    "front": false,
+    "shoulder": 0
+   }
+  },
+  {
+   "time": 0.1,
+   "ease": "linear",
+   "arm_r": {
+    "raise": 22,
+    "elbow": -38,
+    "wrist": -5,
+    "look": "no_hand",
+    "front": false,
+    "shoulder": 0
+   }
+  },
+  {
+   "name": "return",
+   "time": 0.15,
+   "arm_r": "rest"
+  }
+ ]
+}

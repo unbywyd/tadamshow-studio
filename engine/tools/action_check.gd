@@ -238,6 +238,8 @@ func _set_items(mo: Motion, action: Dictionary, side: String) -> void:
 		var out: float = mo.floor_reach_x(ch) if at[0] is String and at[0] == "reach" else float(at[0]) * mo.arm
 		var x: float = mo.puppet.body_position().x + out * mo._sign(ch)
 		var it: Variant = _items.add(d["id"], d["card"], Vector2(x, SIZE.y * FLOOR - float(at[1]) * mo.leg - 30.0), d.get("def", {}))
+		if not d.has("held"):
+			_items.face_to(d["id"], mo, ch)       # (it stands the way round the hand of this run will hold it)
 		if mo.view == "side" and str(it.def.get("hold", "")) == "both":
 			it.pos.x = mo.puppet.body_position().x + mo.facing * _items.carry_out(mo, it)   # (in front of it, not in it)
 		for i in 40:                          # it falls and settles where it was put

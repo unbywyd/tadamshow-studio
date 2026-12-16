@@ -6,14 +6,17 @@
  "covers_face": true,
  "phases": [
   {
-   "time": 0.4,
-   "arms": {
-    "at": {
-     "to": "face",
-     "dx": 0.3
-    },
-    "contact": true,
-    "look": "palm"
+   "time": 0.3,
+   "ease": "in",
+   "arm_l": {
+    "raise": 12,
+    "elbow": -128,
+    "look": "back"
+   },
+   "arm_r": {
+    "raise": 17,
+    "elbow": -36,
+    "look": "fret"
    },
    "head": -8,
    "legs": {
@@ -21,8 +24,30 @@
    }
   },
   {
+   "time": 0.25,
+   "ease": "out",
+   "arm_l": {
+    "raise": -42,
+    "elbow": -136,
+    "look": "back"
+   }
+  },
+  {
    "time": 1.8,
    "loop": true,
+   "arm_l": {
+    "raise": {
+     "base": -53,
+     "amp": 12,
+     "rate": 1.1
+    },
+    "elbow": {
+     "base": -136,
+     "amp": 6,
+     "rate": 1.1
+    },
+    "look": "back"
+   },
    "body": {
     "lean": {
      "base": 0,
@@ -34,6 +59,7 @@
   {
    "name": "return",
    "time": 0.5,
+   "ease": "inout",
    "arm_r": "rest",
    "arm_l": "rest",
    "head": "rest",

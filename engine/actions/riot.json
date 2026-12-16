@@ -1,0 +1,49 @@
+{
+ "id": "riot",
+ "title": "бунт",
+ "group": "gesture",
+ "params": {},
+ "phases": [
+  {
+   "time": 0.35,
+   "ease": "out",
+   "arm_r": {"raise": 150, "elbow": 20, "look": "fist"},
+   "arm_l": {"raise": 150, "elbow": 20, "look": "fist"},
+   "head": 0
+  },
+  {
+   "time": 0.35,
+   "arm_r": {"raise": 142, "elbow": 45, "look": "fist"},
+   "arm_l": {"raise": 142, "elbow": 45, "look": "fist"},
+   "legs": {"foot_r": [0.04, 0.14]},
+   "body": {"lean": -2},
+   "head": 2
+  },
+  {
+   "time": 0.11,
+   "ease": "in",
+   "arm_r": {"raise": 152, "elbow": 15, "look": "fist"},
+   "arm_l": {"raise": 152, "elbow": 15, "look": "fist"},
+   "legs": {"foot_r": [0.04, 0.0], "drop": 0.02},
+   "body": {"lean": 3},
+   "head": -5
+  },
+  {
+   "time": 0.28,
+   "arm_r": {"raise": 148, "elbow": 25, "look": "fist"},
+   "arm_l": {"raise": 148, "elbow": 25, "look": "fist"},
+   "legs": {"drop": 0.0},
+   "body": {"lean": 0}
+  },
+  {
+   "name": "return",
+   "time": 0.45,
+   "arm_r": "rest",
+   "arm_l": "rest",
+   "head": "rest",
+   "body": "rest",
+   "legs": "rest"
+  }
+ ],
+ "repeats": [{"from": 1, "to": 3, "times": 50}]
+}

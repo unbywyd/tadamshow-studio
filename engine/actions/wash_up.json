@@ -1,0 +1,92 @@
+{
+ "id": "wash_up",
+ "title": "мыть наверху (окно, стену)",
+ "group": "gesture",
+ "params": {
+  "side": "right"
+ },
+ "hands": {
+  "wash_hand": {
+   "free": true,
+   "index": [
+    5.0,
+    5.0,
+    0.0
+   ],
+   "middle": [
+    5.0,
+    5.0,
+    0.0
+   ],
+   "pinky": [
+    10.0,
+    8.0,
+    0.0
+   ],
+   "pitch": 0.0,
+   "ring": [
+    8.0,
+    8.0,
+    0.0
+   ],
+   "roll": 180.0,
+   "thumb": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "together": 0.0,
+   "turn": 0.0
+  }
+ },
+ "phases": [
+  {
+   "time": 0.45,
+   "ease": "inout",
+   "arm_r": {
+    "at": [
+     0.47,
+     -0.7
+    ],
+    "exact": true,
+    "look": "wash_hand"
+   },
+   "head": -5
+  },
+  {
+   "time": 3.0,
+   "loop": true,
+   "arm_r": {
+    "at": {
+     "base": [
+      0.33,
+      -0.7
+     ],
+     "amp": [
+      0.14,
+      0.17
+     ],
+     "circle": true,
+     "rate": 1.2
+    },
+    "exact": true,
+    "look": "wash_hand"
+   },
+   "body": {
+    "lean": {
+     "base": 0,
+     "amp": 1.5,
+     "rate": 1.2
+    }
+   }
+  },
+  {
+   "name": "return",
+   "time": 0.45,
+   "ease": "inout",
+   "arm_r": "rest",
+   "head": "rest",
+   "body": "rest"
+  }
+ ]
+}

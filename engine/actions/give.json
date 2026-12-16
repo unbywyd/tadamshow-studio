@@ -3,7 +3,7 @@
  "title": "протянуть (отдать)",
  "group": "item",
  "params": {
-  "side": "right",
+  "side": "left",
   "to": "@meet"
  },
  "test_items": [

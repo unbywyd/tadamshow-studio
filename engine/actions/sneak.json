@@ -2,49 +2,96 @@
  "id": "sneak",
  "title": "красться",
  "group": "move",
- "view": "side",
- "test": {
-  "dist": 1.2
- },
- "params": {
-  "dist": 2.0,
-  "pace": 0.45
- },
+ "params": {},
  "phases": [
   {
-   "time": 0.1,
+   "time": 0.4,
+   "ease": "inout",
    "legs": {
-    "walk": "$dist",
-    "speed": "$pace",
-    "gait": {
-     "step": 0.45,
-     "lift": 0.2,
-     "bob": 0.0,
-     "swing": 0.0
-    },
-    "drop": 0.12
+    "hip_l": 12,
+    "knee_l": -24,
+    "hip_r": 12,
+    "knee_r": -24,
+    "shift": 0.0
    },
    "body": {
-    "lean": 12
+    "lean": 0
    },
-   "arms": {
-    "at": [
-     0.32,
-     0.22
-    ],
-    "look": "back",
-    "aim": 80
+   "arm_l": {
+    "raise": 35,
+    "elbow": -71,
+    "look": "fret"
    },
-   "head": 8
+   "arm_r": {
+    "raise": 10,
+    "elbow": -66,
+    "look": "fret"
+   },
+   "head": {
+    "tilt": 7,
+    "drop": 0.17
+   }
   },
   {
    "time": 0.4,
-   "body": "rest",
-   "head": "rest",
-   "arms": "rest",
+   "ease": "out",
    "legs": {
-    "drop": 0.0
+    "hip_l": 28,
+    "knee_l": -56,
+    "hip_r": 12,
+    "knee_r": -24,
+    "shift": 0.04
    }
+  },
+  {
+   "time": 0.32,
+   "ease": "in",
+   "legs": {
+    "hip_l": 12,
+    "knee_l": -24,
+    "hip_r": 12,
+    "knee_r": -24,
+    "shift": 0.0
+   }
+  },
+  {
+   "time": 0.4,
+   "ease": "out",
+   "legs": {
+    "hip_l": 12,
+    "knee_l": -24,
+    "hip_r": 28,
+    "knee_r": -56,
+    "shift": -0.04
+   }
+  },
+  {
+   "time": 0.32,
+   "ease": "in",
+   "legs": {
+    "hip_l": 12,
+    "knee_l": -24,
+    "hip_r": 12,
+    "knee_r": -24,
+    "shift": 0.0
+   }
+  },
+  {
+   "name": "return",
+   "time": 0.45,
+   "ease": "inout",
+   "legs": "rest",
+   "body": "rest",
+   "arm_r": "rest",
+   "arm_l": "rest",
+   "head": "rest"
+  }
+ ],
+ "repeats": [
+  {
+   "from": 1,
+   "to": 4,
+   "times": 3
   }
  ]
 }

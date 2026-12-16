@@ -1,0 +1,139 @@
+{
+ "id": "you",
+ "title": "ты! (в камеру)",
+ "group": "gesture",
+ "params": {
+  "side": "left"
+ },
+ "hands": {
+  "you_hand": {
+   "free": true,
+   "index": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "middle": [
+    75.0,
+    95.0,
+    60.0
+   ],
+   "pinky": [
+    75.0,
+    95.0,
+    60.0
+   ],
+   "pitch": -67.0,
+   "ring": [
+    75.0,
+    95.0,
+    60.0
+   ],
+   "roll": 53.0,
+   "thumb": [
+    45.0,
+    45.0,
+    35.0
+   ],
+   "together": 0.0,
+   "turn": 20.0
+  }
+ },
+ "phases": [
+  {
+   "time": 0.14,
+   "ease": "in",
+   "arm_r": {
+    "raise": 14,
+    "elbow": -70,
+    "look": "you_hand",
+    "front": false,
+    "shoulder": 0
+   },
+   "head": -3
+  },
+  {
+   "time": 0.12,
+   "ease": "out",
+   "arm_r": {
+    "raise": 23,
+    "elbow": -124,
+    "look": "you_hand",
+    "front": false,
+    "shoulder": 0
+   }
+  },
+  {
+   "time": 0.18,
+   "ease": "out",
+   "arm_r": {
+    "raise": 5,
+    "elbow": -125,
+    "look": "you_hand",
+    "front": false,
+    "shoulder": 0
+   },
+   "body": {
+    "lean": 3
+   },
+   "head": 4
+  },
+  {
+   "time": 0.5,
+   "arm_r": {
+    "raise": 5,
+    "elbow": -125,
+    "look": "you_hand",
+    "front": false,
+    "shoulder": 0
+   }
+  },
+  {
+   "time": 0.14,
+   "ease": "in",
+   "arm_r": {
+    "raise": 14,
+    "elbow": -70,
+    "look": "you_hand",
+    "front": false,
+    "shoulder": 0
+   },
+   "body": {
+    "lean": 0
+   }
+  },
+  {
+   "time": 0.1,
+   "ease": "linear",
+   "_back": true,
+   "arm_r": {
+    "raise": 12,
+    "elbow": -46,
+    "look": "you_hand",
+    "front": false,
+    "shoulder": 0
+   }
+  },
+  {
+   "time": 0.1,
+   "ease": "linear",
+   "_back": true,
+   "arm_r": {
+    "raise": 10,
+    "elbow": -21,
+    "look": "you_hand",
+    "front": false,
+    "shoulder": 0
+   }
+  },
+  {
+   "name": "return",
+   "time": 0.15,
+   "arm_r": "rest",
+   "head": "rest",
+   "body": {
+    "lean": 0
+   }
+  }
+ ]
+}

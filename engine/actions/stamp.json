@@ -2,58 +2,60 @@
  "id": "stamp",
  "title": "топнуть",
  "group": "body",
- "params": {
-  "side": "right"
- },
+ "params": {},
  "phases": [
   {
-   "time": 0.3,
+   "time": 0.15,
+   "ease": "inout",
    "legs": {
-    "foot_r": [
-     0.0,
-     0.015
-    ]
+    "hip_l": 8,
+    "knee_l": -4,
+    "hip_r": 3,
+    "knee_r": -9
    },
-   "body": {
-    "lean": -2
+   "arm_l": {
+    "raise": 12,
+    "elbow": -12,
+    "look": "fist"
    }
   },
   {
-   "time": 0.25,
+   "time": 0.3,
+   "ease": "out",
    "legs": {
-    "foot_r": [
-     0.06,
-     0.22
-    ]
+    "hip_l": 75,
+    "knee_l": -88,
+    "hip_r": 3,
+    "knee_r": -9
    },
-   "arms": {
-    "at": [
-     0.3,
-     0.82
-    ],
+   "arm_l": {
+    "raise": 25,
+    "elbow": -37,
     "look": "fist"
    },
-   "body": {
-    "lean": 3
-   },
-   "head": -6
+   "head": -4
   },
   {
-   "time": 0.08,
+   "time": 0.12
+  },
+  {
+   "time": 0.09,
    "ease": "in",
    "legs": {
-    "foot_r": [
-     0.06,
-     0.0
-    ]
-   }
+    "hip_l": 6,
+    "knee_l": -3,
+    "hip_r": 3,
+    "knee_r": -9
+   },
+   "head": 3
   },
   {
-   "time": 0.4
+   "time": 0.35
   },
   {
    "name": "return",
-   "time": 0.45,
+   "time": 0.4,
+   "ease": "inout",
    "legs": "rest",
    "arm_r": "rest",
    "arm_l": "rest",

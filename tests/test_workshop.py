@@ -322,16 +322,20 @@ def test_the_hand_buttons_replay_the_action_at_once(tmp_path):
     cmd = workshop.command(d / "config.json")
     cmd[cmd.index("--position") + 1] = "6000,0"
     a, b = (tmp_path / "a.json").as_posix(), (tmp_path / "b.json").as_posix()
-    seq = f"still@5,play:wave@20,where:{a}@120,side:left@130,where:{b}@260,elbow:in@262,play:clap@266,state@270,quit@272"
+    # (the wave's own side, from its file: the other one is asked for)
+    own = json.loads((engine_dir() / "actions" / "wave.json").read_text(encoding="utf-8"))["params"]["side"]
+    other = "left" if own == "right" else "right"
+    seq = f"still@5,play:wave@20,where:{a}@120,side:{other}@130,where:{b}@260,elbow:in@262,play:clap@266,state@270,quit@272"
     out = _godot(cmd[1:], timeout=120, env={"WORKSHOP_SEQ": seq})
     assert Path(a).exists() and Path(b).exists(), out[-2000:]
     pa, pb = json.loads(Path(a).read_text()), json.loads(Path(b).read_text())
     up = lambda p, h: p["body"][1] - p[h][1]          # (how high the hand is over the pelvis)
-    assert up(pa, "hand_r") > up(pa, "hand_l") + 60, pa
-    assert up(pb, "hand_l") > up(pb, "hand_r") + 60, pb
+    h0, h1 = "hand_" + own[0], "hand_" + other[0]
+    assert up(pa, h0) > up(pa, h1) + 60, pa
+    assert up(pb, h1) > up(pb, h0) + 60, pb
     st = workshop.read_state(root)
     # a forced elbow belongs to the action it was chosen for: the next action starts with «Сам»
-    assert st["action"] == "clap" and st["side"] == "left" and st["elbow"] == ""
+    assert st["action"] == "clap" and st["side"] == other and st["elbow"] == ""
 
 
 def test_a_hero_says_how_complete_it_is(tmp_path):

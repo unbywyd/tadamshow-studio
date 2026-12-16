@@ -1,8 +1,9 @@
 {
  "id": "block",
- "title": "закрыться",
+ "title": "закрыться от удара",
  "group": "fight",
  "view": "side",
+ "covers_face": true,
  "params": {},
  "phases": [
   {
@@ -33,6 +34,46 @@
    "body": "rest",
    "head": "rest",
    "legs": "rest"
+  }
+ ],
+ "front": [
+  {
+   "time": 0.35,
+   "ease": "inout",
+   "arm_l": {
+    "raise": -55,
+    "elbow": -123,
+    "look": "fist"
+   },
+   "arm_r": {
+    "raise": -63,
+    "elbow": -110,
+    "look": "fist"
+   }
+  },
+  {
+   "time": 0.8
+  },
+  {
+   "time": 0.3,
+   "ease": "inout",
+   "arm_l": {
+    "raise": 10.0,
+    "elbow": -45.0,
+    "look": "fist"
+   },
+   "arm_r": {
+    "raise": 12.0,
+    "elbow": -42.0,
+    "look": "fist"
+   }
+  },
+  {
+   "name": "return",
+   "time": 0.35,
+   "ease": "inout",
+   "arm_r": "rest",
+   "arm_l": "rest"
   }
  ]
 }

@@ -7,7 +7,7 @@
   "view": "front"
  },
  "params": {
-  "side": "right"
+  "side": "left"
  },
  "beat_rate": 2.0,
  "phases": [
@@ -19,7 +19,7 @@
      "on": "meet",
      "dy": 0.12
     },
-    "look": "edge"
+    "look": "fist"
    },
    "arm_l": {
     "at": [
@@ -37,7 +37,7 @@
      "on": "meet",
      "dy": 0.12
     },
-    "look": "edge"
+    "look": "fist"
    },
    "arm_l": {
     "at": {

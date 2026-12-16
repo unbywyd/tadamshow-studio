@@ -101,6 +101,7 @@ class Chain:
 @export var auto_step := false          ## step() from _physics_process; off when a stage drives it
 @export var facing := 1                 ## -1 / +1, used by "front" / "back" bend modes
 @export var idle_enabled := true
+var idle_gain := 1.0                    ## 0..1: how much of the idle life shows now (a body that lies does not breathe itself up and down)
 @export var idle_period := 3.6          ## seconds per breath
 @export var idle_rise := 2.5            ## px the body lifts on a breath
 @export var idle_angle := 1.2           ## degrees of sway on the angle-handle parts
@@ -1105,7 +1106,7 @@ func step() -> void:
 		return
 	steps += 1
 	# Idle layer: a breath lifts the body a little and sways the angle-handle parts.
-	_idle_mix = move_toward(_idle_mix, 1.0 if idle_enabled else 0.0, DT / 0.5)
+	_idle_mix = move_toward(_idle_mix, idle_gain if idle_enabled else 0.0, DT / 0.5)
 	var phase: float = TAU * steps * DT / idle_period
 	var breath: float = _idle_mix * 0.5 * (1.0 - cos(phase))
 	var sway: float = _idle_mix * deg_to_rad(idle_angle) * sin(phase)

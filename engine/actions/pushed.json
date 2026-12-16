@@ -3,7 +3,7 @@
  "title": "отшатнуться от толчка (в паре)",
  "group": "two",
  "params": {
-  "side": "right"
+  "side": "left"
  },
  "partner_only": true,
  "phases": [

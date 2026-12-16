@@ -215,6 +215,13 @@ static var _actions: Dictionary = {}
 ## They come after the library: a library name always wins (a world action never stands in for a core one).
 static var world_actions_dir := ""
 static var world_action_ids: Array = []   # which of actions() came from the world's folder
+## The master's LIVE actions (web: fetched from `tadam master` the moment a file changes on disk, workshop.gd): read
+## FIRST, so what is on disk now wins over the copy baked into the pack. `live_is_world`: they mirror the world's folder.
+static var live_actions_dir := ""
+static var live_is_world := false
+## The live folder holds the WHOLE core library as it is on disk now: the copy baked into the pack is not read any
+## more (a movement deleted on disk is gone from the list at once; the baked copy would bring it back).
+static var live_full := false
 
 
 ## The action library: engine/actions/*.json, read once, and the world's own actions beside it.
@@ -224,17 +231,27 @@ static func actions() -> Dictionary:
 		if not DirAccess.dir_exists_absolute(dir):
 			dir = "res://actions"
 		world_action_ids.clear()
-		for d: String in [dir, world_actions_dir]:
+		for d: String in [live_actions_dir, dir, world_actions_dir]:
 			if d.is_empty() or not DirAccess.dir_exists_absolute(d) and not d.begins_with("res://"):
+				continue
+			if d == dir and live_full:
 				continue
 			for f in DirAccess.get_files_at(d):
 				if f.ends_with(".json") and not f.ends_with(".check.json"):
 					var a: Variant = JSON.parse_string(FileAccess.get_file_as_string(d.path_join(f)))
 					if a is Dictionary and a.has("id") and not _actions.has(a["id"]):
 						_actions[a["id"]] = a
-						if d == world_actions_dir:
+						if d == world_actions_dir or (d == live_actions_dir and live_is_world):
 							world_action_ids.append(a["id"])
 	return _actions
+
+
+## An action that walks (its phases say legs.walk): only such a one can be the style of a walk across the stage.
+static func _has_gait(act: Dictionary) -> bool:
+	for ph: Variant in act.get("phases", []):
+		if ph is Dictionary and ph.get("legs", null) is Dictionary and (ph["legs"] as Dictionary).has("walk"):
+			return true
+	return false
 
 
 ## Read the library and the world's actions again (a file changed on disk: the workshop).
@@ -507,6 +524,13 @@ func _ready() -> void:
 		focus._from_s = focus.s_focus
 	if parallax:
 		camera.back_scale = _back_scale()
+	# a hero who SITS in this shot from its first frame ("sit" of the actor: a thing of the place, "" = the stage's own
+	# crate): seated at once, with no sitting down - it sat there in the shot before. What it does in the shot (talks,
+	# waves, plays the guitar) plays over that: the legs stay the seat's (the owner, 15.12: «играть на гитаре сидя»)
+	for ad: Dictionary in spec.get("actors", []):
+		var sid: String = str(ad.get("id", ad.get("puppet", "")))
+		if ad.get("sit", null) is String and actors.has(sid) and items != null:
+			_seat_now(actors[sid], str(ad["sit"]))
 	_camera_step()
 	_place_layers()
 	script_lines = []
@@ -951,10 +975,23 @@ func _command(line: Dictionary) -> void:
 		return
 	if _item_command(a, line):
 		return
+	if line.get("do", null) is String and str(line["do"]) == "sit" and not line.has("height") and not line.has("_seat") and items != null:
+		# «сесть» with nothing named: the hero sits on what is BY it - the nearest seat of the place where it stands -
+		# and with none there the stage puts a crate of its own under it. Never in the air (the owner, 15.12)
+		var by := line.duplicate()
+		by.erase("do")
+		by["sit"] = _seat_near(a)
+		if not by.has("for") and line.has("duration"):
+			by["for"] = line["duration"]
+		_command(_sit_on(a, by))
+		return
 	if line.has("sit") and line["sit"] is String:
 		# furniture: a point with a "seat" (its height over the ground there, share of the stage height). The hero goes
 		# there, turns the way the point says, sits on it and stays ("for": seconds; else until "stand")
 		var seat: String = line["sit"]
+		if seat == "" or _piece_nodes.has(seat) or (items != null and items.items.has(seat)):
+			_command(_sit_on(a, line))             # a THING of the place, or one that stands on the floor
+			return
 		if not points.has(seat) or not points[seat].has("seat"):
 			push_warning("stage: no seat '%s'" % seat)
 			return
@@ -1788,7 +1825,7 @@ func _half_width(a: Actor) -> float:
 
 ## "@partner" for a hero: places on the hero it does something with ("on"): "meet" (half way between their near
 ## shoulders, at the lower chest: a handshake), "meet_high" (the same, over the heads: a high five), "hand" (its near
-## hand), "shoulder_near" / "shoulder_far" (the top of its shoulder), "waist_far" (its far side at the waist: an arm
+## hand), "hand_far" (the hand of its far arm), "shoulder_near" / "shoulder_far" (the top of its shoulder), "waist_far" (its far side at the waist: an arm
 ## round it), "side_near" (its near side at the chest: a push).
 func _partner_point(a: Actor) -> void:
 	a.motion.points["@partner"] = func(ch: String, spec2: Dictionary) -> Vector2:
@@ -1813,6 +1850,8 @@ func _partner_point(a: Actor) -> void:
 				return Vector2((mine.x + theirs.x) * 0.5, minf(mine.y, theirs.y) - 0.75 * a.arm)
 			"hand":
 				return _from(b, a, (b.puppet.parts["hand_" + near_ch.right(1)].node as Node2D).global_position)
+			"hand_far":       # (the hand of its FAR arm: a high five into a hand held across the chest)
+				return _from(b, a, (b.puppet.parts["hand_" + far_ch.right(1)].node as Node2D).global_position)
 			"shoulder_near":
 				return theirs + Vector2(0.0, -0.1 * b.arm)
 			"shoulder_far":
@@ -1865,7 +1904,8 @@ func _going(a: Actor) -> void:
 			var prm := {"dist": dist, "advance": across}
 			if g["speed"] != null:
 				prm["pace"] = float(g["speed"])   # (the walk's own speed: "speed" would speed up the whole action too)
-			var style: String = g["style"] if actions().has(g["style"]) else "walk"
+			# (a style that is not a gait any more - «красться» became a movement on the spot, 14.12 - walks plainly)
+			var style: String = g["style"] if actions().has(g["style"]) and _has_gait(actions()[g["style"]]) else "walk"
 			g["run"] = a.motion.play(actions()[style], prm)
 			g["stage"] = "walking"
 		"walking":
@@ -1933,6 +1973,147 @@ func _ground_place(def: Dictionary, may_y := true) -> Vector2:
 	elif may_y and def.has("y"):
 		z = space.ground_of(Vector2(sx, world.y * float(def["y"]))).y
 	return Vector2(space.frame_x(sx, z), z)
+
+
+## "sit": "<a thing>" - a piece of the place ("pieces" of set.json) or a thing standing on the floor (engine/items):
+## the hero is put ON it, at once (seen from the front it does not walk up to it: a shot starts with its heroes in
+## their places), just in front of the thing, and sits at the height of its seat - "seat" of the piece, a share of
+## its height from its top (a chair's seat is under its back; without it: its top). The action does the rest from
+## that height in the hero's own leg lengths: lower than the hips the knees bend, higher the legs hang (motion.gd,
+## "seat"). The owner, 15.12: «герои не могут тупо сидеть в воздухе».
+const SEAT_TOP := 0.06            # where one sits on a thing that does not say: this far under its top (its height = 1)
+const OWN_SEAT := 0.55           # the stage's own crate: this high for the one who sits on it, in its leg lengths
+const OWN_GAP := 0.04                # (between its two crates, in a crate's width)
+const SEAT_REACH := 0.8          # «by a thing»: no further from its side than this, in the hero's leg lengths
+var _own_seats: Dictionary = {}  # hero id -> [the crate the stage put under it, has it sat down yet, seconds since it got up]
+
+
+## The seat of the place a hero stands by: the nearest one it is at (within SEAT_REACH of its side), "" with none.
+## Told on the screen, where the author put the hero: both in the picture's own px, whatever their depths.
+func _seat_near(a: Actor) -> String:
+	var wx: float = space.vx + (a.puppet.body_position().x - space.vx) * space.scale_at(a.z)
+	var best := ""
+	var best_d := INF
+	for pid: String in _piece_nodes:
+		var pn: Dictionary = _piece_nodes[pid]
+		if pid == "" or pn.get("seat", null) == null or not (pn["sprite"] as CanvasItem).is_visible_in_tree():
+			continue
+		var r: Rect2 = pn["rect"]
+		var d: float = maxf(maxf(r.position.x - wx, wx - r.end.x), 0.0)
+		if d > SEAT_REACH * a.leg * space.scale_at(a.z):
+			continue
+		d += 0.001 * absf(r.get_center().x - wx)          # (inside two of them: the one whose middle is nearer)
+		if d < best_d:
+			best_d = d
+			best = pid
+	return best
+
+
+## The stage's own seat for a hero with nothing to sit on: a crate right behind it, OWN_SEAT of its legs high. It
+## goes away when the hero gets up (_own_seats_step).
+func _own_seat(a: Actor) -> String:
+	var pid := "seat_" + a.id
+	for p: String in [pid, pid + "_2"]:
+		if items.items.has(p):
+			items.remove(p)
+	# TWO crates side by side, a low seat wider than the hero: one crate is narrower than the hips and a coat hid it
+	# whole - the hero looked seated in the air (the owner, 16.12: «сесть на ящик ничего не делает»)
+	var x: float = a.puppet.body_position().x
+	items.add(pid, "crate", Vector2(x, floor_y - 20.0), {"ground_z": a.z + 3.0})
+	var it: Variant = items.items[pid]
+	it.k *= OWN_SEAT * a.leg / maxf(items._box(it).size.y, 1.0)
+	items._draw(it)
+	var half: float = 0.5 * items._box(it).size.x * (1.0 + OWN_GAP)
+	it.pos.x = x - half
+	items._draw(it)
+	items.add(pid + "_2", "crate", Vector2(x + half, floor_y - 20.0), {"ground_z": a.z + 3.0})
+	var it2: Variant = items.items[pid + "_2"]
+	it2.k = it.k
+	items._draw(it2)
+	for i in 40:                                  # (they come down and stand before they are sat on)
+		items.step(1.0 / 60.0)
+	_own_seats[a.id] = [pid, false, 0.0]
+	return pid
+
+
+## Takes a hero's own crates off the stage.
+func _drop_own_seat(hid: String) -> void:
+	if _own_seats.has(hid) and items != null:
+		for p: String in [str(_own_seats[hid][0]), str(_own_seats[hid][0]) + "_2"]:
+			if items.items.has(p):
+				items.remove(p)
+	_own_seats.erase(hid)
+
+
+func _own_seats_step() -> void:
+	for hid: String in _own_seats.keys():
+		var st: Array = _own_seats[hid]
+		var a: Actor = actors.get(hid, null)
+		# seated: while «сесть» itself runs (a seat held in a pose too: the master edits a seated frame). The crate stays
+		# a moment longer - the hero is still getting off it
+		var legs: Variant = a.motion.chans["legs"] if a != null else null
+		var seated: bool = legs != null and (legs.now.has("seat") or legs.goal.has("seat"))
+		if a != null:
+			for r in a.motion.runs:
+				seated = seated or str(r.id) == "sit"
+		if seated:
+			st[1] = true
+			st[2] = 0.0
+		elif st[1] or a == null:
+			st[2] = float(st[2]) + 1.0 / 60.0
+			if float(st[2]) >= 0.35 or a == null:
+				_drop_own_seat(hid)
+
+
+## Seated at once (a shot that opens on a seated hero). A thing that is not in this shot (taken out of it by hand):
+## the stage's own crate.
+func _seat_now(a: Actor, seat: String) -> void:
+	if seat != "" and not (_piece_nodes.has(seat) and (_piece_nodes[seat]["sprite"] as CanvasItem).visible):
+		seat = ""
+	_command(_sit_on(a, {"who": a.id, "sit": seat}))
+	for i in 60:                                  # (the way down played out before the first frame)
+		a.motion.step()
+
+
+func _sit_on(a: Actor, line: Dictionary) -> Dictionary:
+	var thing: String = line["sit"]
+	if thing == "":
+		thing = _own_seat(a)
+	elif _own_seats.has(a.id) and str(_own_seats[a.id][0]) != thing:       # (from its crates onto a thing of the place)
+		_drop_own_seat(a.id)
+	var to := Vector2(a.puppet.body_position().x, a.z)
+	var up := 0.0                 # the seat over the ground, px of the frame it stands in
+	if _piece_nodes.has(thing):
+		var pn: Dictionary = _piece_nodes[thing]
+		var rect: Rect2 = pn["rect"]
+		var base_y: float = float(pn["base"])
+		var share: float = float(pn["seat"]) if pn.get("seat", null) != null else SEAT_TOP
+		var g: Vector2 = space.ground_of(Vector2(rect.get_center().x, base_y))
+		# a hero already by it sits where it stands (two on one bench, each at its own end); from elsewhere: its middle
+		var wide: float = 0.5 * absf(space.ground_of(Vector2(rect.end.x, base_y)).x - space.ground_of(Vector2(rect.position.x, base_y)).x)
+		var half: float = maxf(0.0, wide - 0.5 * a.leg)          # (not on its very edge)
+		# (where the hero stands, told in the thing's own depth: both are seen on one screen)
+		var me_x: float = space.frame_x(space.vx + (a.puppet.body_position().x - space.vx) * space.scale_at(a.z), g.y)
+		to = Vector2(clampf(me_x, g.x - half, g.x + half) if absf(me_x - g.x) <= wide else g.x, minf(g.y, float((pn["pc"] as Dictionary)["dz"])) - 2.0)
+		up = (base_y - (rect.position.y + share * rect.size.y)) / space.scale_at(g.y)
+	else:
+		var it: Variant = items.items[thing]
+		var box: Rect2 = items._box(it)
+		# (its own two crates: it sits where it stands, between them)
+		var own: bool = _own_seats.has(a.id) and str(_own_seats[a.id][0]) == thing
+		to = Vector2(a.puppet.body_position().x if own else box.get_center().x, float(it.z) - 2.0)
+		up = box.size.y               # (its box is the picture without its empty edges)
+	if absf(to.x - a.puppet.body_position().x) > 1.0 or absf(to.y - a.z) > 1.0:
+		a.z = to.y
+		a.going = {}
+		_enter(a, a.view, to.x)
+	var sit := {"who": a.id, "do": "sit", "height": up / a.leg, "duration": float(line.get("for", line.get("duration", 1e5)))}
+	for k: String in ["energy", "speed", "side"]:
+		if line.has(k):
+			sit[k] = line[k]
+	if OS.has_environment("STAGE_DEBUG"):
+		print("SIT ON %s %s up=%.0f px height=%.2f legs at=%s" % [a.id, thing, up, up / a.leg, str(to.round())])
+	return sit
 
 
 ## Where a "go" line sends a hero: [x in the frame, z].
@@ -2105,7 +2286,8 @@ func _add_piece(pd: Dictionary) -> void:
 		"group": str(pd.get("group", "")), "idx": pieces.size()})
 	if str(pd.get("group", "")) != "":
 		_grouped = true
-	_piece_nodes[pd.get("id", "")] = {"holder": holder, "sprite": s, "rect": rect, "image": image, "layer": layer, "pc": pieces[-1]}
+	_piece_nodes[pd.get("id", "")] = {"holder": holder, "sprite": s, "rect": rect, "image": image, "layer": layer, "pc": pieces[-1],
+		"base": base, "seat": pd.get("seat", null), "name": pd.get("name", null)}   # ("seat": where one sits on it, a share of its height from its top)
 	# "frames": the piece's drawing is several, shown in turn (a flame, a flag: engine/frames.gd)
 	var reel: Variant = Frames.reel(s, _scene_file(pd["image"]), image, pd.get("frames"))
 	if reel != null:
@@ -2150,6 +2332,8 @@ func _group_pieces() -> void:
 ## Each layer gets its depth's transform and its place in the drawing order (deeper first). At the same depth a
 ## hero is in front of a thing on the floor (the thing is at its feet) and of a set piece.
 func _place_layers() -> void:
+	if not _own_seats.is_empty():
+		_own_seats_step()
 	if _grouped:
 		_group_pieces()
 	var cam: Transform2D = camera.transform()
@@ -2270,7 +2454,9 @@ func _item_key(z: float) -> Array:
 	for a: Actor in actors.values():
 		if best == null or absf(a.z - z) < absf(best.z - z):
 			best = a
-	return [float(_hk[best][0]) if best != null and _hk.has(best) else _stack_key("", z), 0.5]
+	# (a thing nearer than that hero is drawn over it: just under its place in the order)
+	return [float(_hk[best][0]) if best != null and _hk.has(best) else _stack_key("", z),
+		float(_hk[best][1]) - 0.001 if best != null and _hk.has(best) and z < best.z else 0.5]
 
 
 ## An arm put BEHIND another hero ("behind": "partner" in its arm's pose: a hand round a partner's back, on their

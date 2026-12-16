@@ -3,7 +3,7 @@
  "title": "отпить",
  "group": "item",
  "params": {
-  "side": "right"
+  "side": "left"
  },
  "covers_face": true,
  "test_items": [
@@ -35,13 +35,10 @@
    }
   },
   {
-   "time": 0.45,
-   "arm_r": {
-    "at": [
-     0.3,
-     0.62
-    ]
-   },
+   "name": "return",
+   "time": 0.5,
+   "ease": "inout",
+   "arm_r": "rest",
    "head": "rest"
   }
  ]

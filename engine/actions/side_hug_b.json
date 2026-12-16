@@ -3,7 +3,7 @@
  "title": "склониться на плечо (в паре)",
  "group": "two",
  "params": {
-  "side": "right"
+  "side": "left"
  },
  "partner_only": true,
  "phases": [

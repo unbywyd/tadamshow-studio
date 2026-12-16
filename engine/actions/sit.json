@@ -70,5 +70,54 @@
    "arm_l": "rest"
   }
  ],
- "seated": true
+ "seated": true,
+ "front": [
+  {
+   "time": 0.55,
+   "ease": "inout",
+   "legs": {
+    "seat": "$height"
+   },
+   "arm_r": {
+    "raise": 45,
+    "elbow": -78
+   },
+   "arm_l": {
+    "raise": 38,
+    "elbow": -56
+   },
+   "body": {
+    "lean": 0
+   },
+   "head": 0
+  },
+  {
+   "time": 1.2,
+   "loop": true,
+   "body": {
+    "lean": {
+     "base": 0,
+     "amp": 1.5,
+     "rate": 0.5
+    }
+   }
+  },
+  {
+   "name": "return",
+   "time": 0.45,
+   "ease": "inout",
+   "legs": "rest",
+   "body": "rest",
+   "arm_r": "rest",
+   "arm_l": "rest",
+   "head": "rest"
+  }
+ ],
+ "test_items": [
+  {
+   "id": "seat",
+   "card": "crate",
+   "seat": true
+  }
+ ]
 }

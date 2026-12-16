@@ -1,0 +1,83 @@
+{
+ "id": "dance_drunk",
+ "title": "танец пьяного",
+ "group": "dance",
+ "params": {},
+ "beat_rate": 2.0,
+ "phases": [
+  {
+   "time": 0.5,
+   "ease": "inout",
+   "arm_r": {
+    "raise": 146,
+    "elbow": 7
+   },
+   "arm_l": {
+    "raise": 8,
+    "elbow": 0
+   },
+   "body": {
+    "lean": 24
+   },
+   "head": 0,
+   "legs": {
+    "drop": 0.02
+   }
+  },
+  {
+   "time": 4.0,
+   "loop": true,
+   "arm_r": {
+    "raise": {
+     "base": 146,
+     "amp": 9,
+     "rate": 1.0
+    },
+    "elbow": 7
+   },
+   "arm_l": {
+    "raise": {
+     "base": 10,
+     "amp": 5,
+     "rate": 1.0,
+     "phase": 0.5
+    },
+    "elbow": 0
+   },
+   "body": {
+    "lean": {
+     "base": 24,
+     "amp": 6,
+     "rate": 2.0
+    }
+   },
+   "head": {
+    "base": 0,
+    "amp": 9,
+    "rate": 0.5
+   },
+   "legs": {
+    "drop": {
+     "base": 0.03,
+     "amp": 0.025,
+     "rate": 2.0
+    },
+    "shift": {
+     "base": 0.0,
+     "amp": 0.03,
+     "rate": 0.5
+    }
+   }
+  },
+  {
+   "name": "return",
+   "time": 0.5,
+   "ease": "inout",
+   "arm_r": "rest",
+   "arm_l": "rest",
+   "head": "rest",
+   "body": "rest",
+   "legs": "rest"
+  }
+ ]
+}

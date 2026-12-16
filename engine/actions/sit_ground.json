@@ -1,6 +1,6 @@
 {
  "id": "sit_ground",
- "title": "сесть на землю (лицом к нам)",
+ "title": "сесть на корты",
  "group": "body",
  "params": {
   "height": 0.0
@@ -8,57 +8,112 @@
  "phases": [
   {
    "time": 0.45,
+   "ease": "in",
    "legs": {
-    "drop": 0.3
+    "drop": 0.3,
+    "foot_l": [
+     0,
+     0
+    ],
+    "foot_r": [
+     0,
+     0
+    ],
+    "shift": 0
    },
-   "arms": {
-    "raise": 30,
-    "elbow": -30
+   "arm_r": {
+    "raise": 24,
+    "elbow": -32,
+    "wrist": -20
+   },
+   "arm_l": {
+    "raise": 24,
+    "elbow": -32,
+    "wrist": 0,
+    "look": "fist"
+   },
+   "body": {
+    "lean": 0
+   },
+   "head": 0
+  },
+  {
+   "time": 0.5,
+   "ease": "out",
+   "legs": {
+    "drop": 0.58,
+    "foot_l": [
+     0,
+     0
+    ],
+    "foot_r": [
+     0,
+     0
+    ],
+    "shift": 0
+   },
+   "arm_r": {
+    "raise": 52,
+    "elbow": -76,
+    "wrist": -59
+   },
+   "arm_l": {
+    "raise": 36,
+    "elbow": -59,
+    "wrist": 0,
+    "look": "fist"
    }
   },
   {
-   "time": 0.6,
-   "legs": {
-    "hip": 75,
-    "knee": -120,
-    "drop": 1.0
-   },
-   "arms": {
-    "raise": 40,
-    "elbow": -55
+   "time": 2.0,
+   "loop": true,
+   "body": {
+    "lean": {
+     "base": 0,
+     "amp": 1.2,
+     "rate": 0.5
+    }
    }
-  },
-  {
-   "time": 3.0,
-   "loop": true
   },
   {
    "name": "return",
    "time": 0.5,
+   "ease": "in",
    "legs": {
-    "hip": 20,
-    "knee": -40,
-    "drop": 0.45
+    "drop": 0.3,
+    "foot_l": [
+     0,
+     0
+    ],
+    "foot_r": [
+     0,
+     0
+    ],
+    "shift": 0
    },
-   "arms": {
-    "raise": 30,
-    "elbow": -25
+   "arm_r": {
+    "raise": 24,
+    "elbow": -32,
+    "wrist": -20
+   },
+   "arm_l": {
+    "raise": 24,
+    "elbow": -32,
+    "wrist": 0,
+    "look": "fist"
+   },
+   "body": {
+    "lean": 0
    }
   },
   {
    "time": 0.45,
-   "legs": {
-    "hip": 4,
-    "knee": -6,
-    "drop": 0.3
-   }
-  },
-  {
-   "time": 0.55,
+   "ease": "out",
    "legs": "rest",
    "body": "rest",
    "arm_r": "rest",
-   "arm_l": "rest"
+   "arm_l": "rest",
+   "head": "rest"
   }
  ]
 }

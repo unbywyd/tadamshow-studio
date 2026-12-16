@@ -69,6 +69,7 @@ class Item:
 	var pos := Vector2.ZERO         # world: where the grip point is
 	var rot := 0.0
 	var turn := 1.0                 # 1 = as drawn, -1 = mirrored about its grip (its bulk on the other side of the fist)
+	var leans := false              # clasped in a hand that points down: it leans (kept with some give: no flicker)
 	var along := false              # held out on a level forearm: its bulk goes on past the fist (not back over the arm)
 	var vel := Vector2.ZERO
 	var spin := 0.0
@@ -176,6 +177,17 @@ func watch(mo: Object) -> void:
 	watched.append([mo, mo.events.size()])
 	for id: String in items:
 		_point(mo, id)
+
+
+## Stands a thing the way round this hand will hold it (a mug: its handle on the hand's outer side, its bulk toward
+## the body): taken, it does not turn over in the hand. For a thing put down to be picked up in a try (the workshop,
+## the check): the mug stood for the right hand, and the left one turned it over as it took it («взять», 14.12).
+func face_to(id: String, mo: Object, ch: String) -> void:
+	var it: Item = items[id]
+	var hold: Variant = it.def.get("hold", "keep")
+	if mo.view == "side" or (hold is String and hold in ["hand", "level", "palm", "both"]):
+		return
+	it.turn = -1.0 if (it.grip.x - 0.5) * -mo._sign(ch) > 0.0 else 1.0
 
 
 func _point(mo: Object, id: String) -> void:
@@ -626,7 +638,10 @@ func _held(it: Item, dt: float) -> void:
 		# it reads as held, and its top never goes up the sleeve
 		var hand2: Object = mo.puppet.parts[it.hands[0]]
 		var down: float = (hand2.node.global_transform.basis_xform(Vector2(0.0, 1.0))).normalized().y
-		if down > 0.6:
+		# (with some give either way: a hand at the floor went over that line and back every step, the mug leaned and
+		#  stood up by turns - the owner, 14.12: «положить: рука трясётся»)
+		it.leans = down > (0.45 if it.leans else 0.6)
+		if it.leans:
 			want_rot = -deg_to_rad(float(it.def.get("tilt", CLASP_TILT))) * outward
 	# a 3D-gloved hand that holds is not drawn: only an oval of the glove peeps from under the sleeve, and the thing
 	# lies over it and over the cuff (the owner, 30.11: «под рукавом тупо небольшой бугорок руки овал»; the fist round
@@ -645,7 +660,13 @@ func _held(it: Item, dt: float) -> void:
 	if fc != null and mo.view != "side" and it.hands.size() == 1:
 		var fore: Vector2 = mo.puppet.joint_position(fc.end.name) - mo.puppet.joint_position(fc.b.name)
 		var level: float = absf(fore.x) / maxf(fore.length(), 0.001)
-		it.along = level > (0.62 if it.along else 0.72)
+		# (only an arm held OUT or up: one reaching DOWN to the floor - «положить» - passed that line on its way and
+		#  the mug turned over in the hand, the owner, 14.12: «кружка выворачивается зеркально»)
+		var down: float = fore.y / maxf(fore.length(), 0.001)     # + = the hand lower than the elbow
+		# (...and only a hand held UP: a fist under the hips is reaching for the floor, whatever way the forearm lies -
+		#  squatting low, the arm lay almost level along the floor and the mug still turned over)
+		var high: bool = fist.y < mo.puppet.body_position().y
+		it.along = high and level > (0.62 if it.along else 0.72) and down < (0.42 if it.along else 0.3)
 		if it.along:
 			bulk_to = signf(fore.x)
 	var mirrored: bool = (it.grip.x - 0.5) * bulk_to > 0.0 and not (hold is String and hold in ["hand", "level", "palm"])
@@ -658,8 +679,15 @@ func _held(it: Item, dt: float) -> void:
 		want_rot = _off_floor(it, want_pos, want_rot, outward)
 	else:
 		var low := 0.0
-		for c: Vector2 in _corners_at(it, want_pos, want_rot):
-			low = maxf(low, c.y - fist.y)
+		# (a clasped thing hangs lower leaning than upright: the hand's limit above the floor is the lower of the two
+		#  whichever it is now - taken from the one it was in, the limit moved as it leaned, the hand went up, the
+		#  thing stood up, the hand came down again: a shake of a tenth of a hand every step)
+		var rots: Array = [want_rot]
+		if _clasped(it) and mo.view != "side":
+			rots = [0.0, -deg_to_rad(float(it.def.get("tilt", CLASP_TILT))) * outward]
+		for r: float in rots:
+			for c: Vector2 in _corners_at(it, want_pos, r):
+				low = maxf(low, c.y - fist.y)
 		for hand: String in it.hands:
 			mo.hold_low[hand] = low
 	if it.blend < 1.0:

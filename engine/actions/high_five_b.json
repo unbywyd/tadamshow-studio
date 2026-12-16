@@ -1,0 +1,87 @@
+{
+ "id": "high_five_b",
+ "title": "дай пять (второй в паре)",
+ "group": "two",
+ "partner_only": true,
+ "params": {
+  "side": "left"
+ },
+ "hands": {
+  "high_five_hand": {
+   "free": true,
+   "index": [
+    6.0,
+    8.0,
+    4.0
+   ],
+   "middle": [
+    8.0,
+    10.0,
+    4.0
+   ],
+   "pinky": [
+    12.0,
+    10.0,
+    5.0
+   ],
+   "pitch": -9.0,
+   "ring": [
+    10.0,
+    10.0,
+    5.0
+   ],
+   "roll": 63.0,
+   "thumb": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "together": 1.0,
+   "turn": 0.0
+  }
+ },
+ "phases": [
+  {
+   "time": 0.4,
+   "ease": "inout",
+   "arm_l": {
+    "raise": -88,
+    "elbow": -62,
+    "look": "high_five_hand",
+    "front": true
+   }
+  },
+  {
+   "time": 0.14,
+   "ease": "out",
+   "arm_l": {
+    "raise": -97,
+    "elbow": -42,
+    "look": "high_five_hand",
+    "front": true
+   }
+  },
+  {
+   "time": 0.18
+  },
+  {
+   "time": 0.3,
+   "ease": "inout",
+   "arm_l": {
+    "raise": -45,
+    "elbow": -40,
+    "look": "high_five_hand",
+    "front": true
+   }
+  },
+  {
+   "name": "return",
+   "time": 0.4,
+   "ease": "inout",
+   "arm_l": "rest",
+   "body": "rest",
+   "head": "rest"
+  }
+ ],
+ "service": true
+}

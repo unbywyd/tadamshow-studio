@@ -3,46 +3,154 @@
  "title": "позвать к себе",
  "group": "gesture",
  "params": {
-  "side": "right"
+  "side": "left"
+ },
+ "hands": {
+  "beckon_open": {
+   "free": true,
+   "index": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "middle": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "pinky": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "pitch": -1.0,
+   "ring": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "roll": -57.0,
+   "thumb": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "together": 0.0,
+   "turn": -7.0
+  },
+  "beckon_curl": {
+   "free": true,
+   "index": [
+    70,
+    80,
+    50
+   ],
+   "middle": [
+    70,
+    80,
+    50
+   ],
+   "pinky": [
+    70,
+    80,
+    50
+   ],
+   "pitch": -1.0,
+   "ring": [
+    70,
+    80,
+    50
+   ],
+   "roll": -57.0,
+   "thumb": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "together": 0.0,
+   "turn": -7.0
+  }
  },
  "phases": [
   {
-   "time": 0.45,
+   "time": 0.15,
+   "ease": "in",
    "arm_r": {
-    "raise": 24,
-    "elbow": -85,
-    "front": true,
-    "contact": true,
-    "look": "back",
-    "wrist": -15
-   },
-   "head": -4
+    "raise": 20,
+    "elbow": -60,
+    "look": "beckon_open",
+    "front": false,
+    "shoulder": 0
+   }
   },
   {
-   "time": 1.75,
-   "loop": true,
+   "time": 0.13,
+   "ease": "linear",
    "arm_r": {
-    "raise": 25,
+    "raise": 14,
+    "elbow": -108,
+    "look": "beckon_open",
+    "front": false,
+    "shoulder": 0
+   }
+  },
+  {
+   "time": 0.16,
+   "ease": "out",
+   "arm_r": {
+    "raise": -8,
+    "elbow": -122,
+    "look": "beckon_open",
+    "front": false,
+    "shoulder": 0
+   }
+  },
+  {
+   "time": 1.6,
+   "arm_r": {
+    "raise": -8,
     "elbow": {
-     "base": -104,
-     "amp": 19,
-     "rate": 1.45
+     "base": -120,
+     "amp": 4,
+     "rate": 2
     },
-    "front": true,
-    "contact": true,
-    "look": "back",
-    "wrist": {
-     "base": -15,
-     "amp": 30,
-     "rate": 1.45
-    }
+    "look": {
+     "swap": [
+      "beckon_open",
+      "beckon_curl"
+     ],
+     "rate": 2
+    },
+    "front": false,
+    "shoulder": 0
+   }
+  },
+  {
+   "time": 0.14,
+   "ease": "in",
+   "arm_r": {
+    "raise": 14,
+    "elbow": -108,
+    "look": "beckon_open",
+    "front": false,
+    "shoulder": 0
+   }
+  },
+  {
+   "time": 0.12,
+   "ease": "linear",
+   "arm_r": {
+    "raise": 20,
+    "elbow": -60,
+    "look": "beckon_open",
+    "front": false,
+    "shoulder": 0
    }
   },
   {
    "name": "return",
-   "time": 0.45,
-   "arm_r": "rest",
-   "head": "rest"
+   "time": 0.2,
+   "arm_r": "rest"
   }
  ]
 }

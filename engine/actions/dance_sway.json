@@ -1,0 +1,68 @@
+{
+ "id": "dance_sway",
+ "title": "танец: покачиваться",
+ "group": "dance",
+ "params": {},
+ "beat_rate": 1.6,
+ "phases": [
+  {
+   "time": 0.4,
+   "ease": "inout",
+   "arm_l": {
+    "raise": -15,
+    "elbow": -105
+   },
+   "arm_r": {
+    "raise": -21,
+    "elbow": -108
+   },
+   "head": {
+    "tilt": 25,
+    "drop": 0.14
+   },
+   "body": {
+    "lean": -2
+   },
+   "legs": {
+    "drop": 0.03
+   }
+  },
+  {
+   "time": 3.75,
+   "loop": true,
+   "body": {
+    "lean": {
+     "base": -2,
+     "amp": 8,
+     "rate": 0.8
+    }
+   },
+   "head": {
+    "tilt": {
+     "base": 25,
+     "amp": 4,
+     "rate": 0.8,
+     "phase": 0.5
+    },
+    "drop": 0.14
+   },
+   "legs": {
+    "drop": {
+     "base": 0.03,
+     "amp": 0.025,
+     "rate": 1.6
+    }
+   }
+  },
+  {
+   "name": "return",
+   "time": 0.45,
+   "ease": "inout",
+   "arm_r": "rest",
+   "arm_l": "rest",
+   "head": "rest",
+   "body": "rest",
+   "legs": "rest"
+  }
+ ]
+}

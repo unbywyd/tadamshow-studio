@@ -1,0 +1,96 @@
+{
+ "id": "kneel_both",
+ "title": "сесть на колени",
+ "group": "body",
+ "params": {},
+ "phases": [
+  {
+   "time": 0.35,
+   "ease": "in",
+   "legs": {
+    "drop": 0.25,
+    "shift": 0.0,
+    "hip_l": -3,
+    "hip_r": -2,
+    "knee_l": -46,
+    "knee_r": -51
+   },
+   "arm_l": {
+    "raise": 19,
+    "elbow": -30
+   },
+   "arm_r": {
+    "raise": 7,
+    "elbow": -4
+   },
+   "body": {
+    "lean": 0
+   },
+   "head": 0
+  },
+  {
+   "time": 0.4,
+   "ease": "out",
+   "legs": {
+    "drop": 0.6,
+    "shift": 0.0,
+    "hip_l": -6,
+    "hip_r": -4,
+    "knee_l": -109,
+    "knee_r": -122
+   },
+   "arm_l": {
+    "raise": 38,
+    "elbow": -60
+   },
+   "arm_r": {
+    "raise": 14,
+    "elbow": -9
+   }
+  },
+  {
+   "time": 1.2,
+   "loop": true,
+   "body": {
+    "lean": {
+     "base": 0,
+     "amp": 1.2,
+     "rate": 0.5
+    }
+   }
+  },
+  {
+   "time": 0.45,
+   "ease": "inout",
+   "legs": {
+    "drop": 0.25,
+    "shift": 0.0,
+    "hip_l": -3,
+    "hip_r": -2,
+    "knee_l": -46,
+    "knee_r": -51
+   },
+   "arm_l": {
+    "raise": 19,
+    "elbow": -30
+   },
+   "arm_r": {
+    "raise": 7,
+    "elbow": -4
+   },
+   "body": {
+    "lean": 0
+   }
+  },
+  {
+   "name": "return",
+   "time": 0.35,
+   "ease": "out",
+   "legs": "rest",
+   "body": "rest",
+   "arm_r": "rest",
+   "arm_l": "rest",
+   "head": "rest"
+  }
+ ]
+}

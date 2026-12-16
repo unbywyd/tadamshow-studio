@@ -1,0 +1,118 @@
+{
+ "id": "split",
+ "title": "сесть на шпагат",
+ "group": "body",
+ "params": {},
+ "phases": [
+  {
+   "time": 0.3,
+   "ease": "inout",
+   "legs": {
+    "drop": 0.0,
+    "shift": 0.0,
+    "hip_l": 14,
+    "knee_l": 0,
+    "hip_r": 14,
+    "knee_r": 0
+   },
+   "arm_r": {
+    "raise": 55,
+    "elbow": 12
+   },
+   "arm_l": {
+    "raise": 55,
+    "elbow": 12
+   },
+   "body": {
+    "lean": 0
+   },
+   "head": 0
+  },
+  {
+   "time": 0.9,
+   "ease": "inout",
+   "legs": {
+    "drop": 0.0,
+    "shift": 0.0,
+    "hip_l": 86.0,
+    "knee_l": 0,
+    "hip_r": 86.0,
+    "knee_r": 0
+   },
+   "arm_r": {
+    "raise": 88,
+    "elbow": 8
+   },
+   "arm_l": {
+    "raise": 88,
+    "elbow": 8
+   }
+  },
+  {
+   "time": 0.3,
+   "ease": "out",
+   "arm_r": {
+    "raise": 140,
+    "elbow": 22,
+    "look": "palm"
+   },
+   "arm_l": {
+    "raise": 140,
+    "elbow": 22,
+    "look": "palm"
+   },
+   "head": {
+    "tilt": 0,
+    "drop": -0.04
+   }
+  },
+  {
+   "time": 1.2,
+   "loop": true,
+   "body": {
+    "lean": {
+     "base": 0,
+     "amp": 1.2,
+     "rate": 0.5
+    }
+   }
+  },
+  {
+   "time": 0.9,
+   "ease": "inout",
+   "legs": {
+    "drop": 0.0,
+    "shift": 0.0,
+    "hip_l": 10,
+    "knee_l": 0,
+    "hip_r": 10,
+    "knee_r": 0
+   },
+   "arm_r": {
+    "raise": 50,
+    "elbow": 10
+   },
+   "arm_l": {
+    "raise": 50,
+    "elbow": 10
+   },
+   "head": {
+    "tilt": 0,
+    "drop": 0
+   },
+   "body": {
+    "lean": 0
+   }
+  },
+  {
+   "name": "return",
+   "time": 0.3,
+   "ease": "out",
+   "legs": "rest",
+   "body": "rest",
+   "arm_r": "rest",
+   "arm_l": "rest",
+   "head": "rest"
+  }
+ ]
+}

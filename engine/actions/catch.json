@@ -2,8 +2,9 @@
  "id": "catch",
  "title": "поймать",
  "group": "item",
+ "service": true,
  "params": {
-  "side": "right"
+  "side": "left"
  },
  "phases": [
   {

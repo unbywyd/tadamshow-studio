@@ -75,6 +75,11 @@ def build_parser() -> argparse.ArgumentParser:
                                      "longer): tadam hero check <slug>")
     hc.add_argument("slug")
     hc.add_argument("--json", action="store_true", help="print actions.json")
+    hst = hs.add_parser("seated", help="the hero seated, drawn by the engine (free, a few seconds): puppet/seated.png, "
+                                       "the studio's picture of a seated hero (`tadam hero check` makes it too)")
+    hst.add_argument("slug", nargs="?", default=None, help="a hero (none: --all)")
+    hst.add_argument("--all", action="store_true", help="every hero of the world with a puppet")
+    hst.add_argument("--force", action="store_true", help="draw it again even when it is up to date")
 
     ac = sub.add_parser("action", help="actions of the core library and of this world: list, show, new, check, "
                                        "sheet (free: the engine plays them)")
@@ -355,8 +360,10 @@ def cmd_hero(a) -> int:
     from tadam import hero
     if a.what == "check":
         return _hero_check(_world(a), a.slug, a.json)
+    if a.what == "seated":
+        return _hero_seated(_world(a), a.slug, a.all, a.force)
     if a.what != "make":
-        _out('tadam hero make <slug> "<description>"  |  tadam hero check <slug>')
+        _out('tadam hero make <slug> "<description>"  |  tadam hero check <slug>  |  tadam hero seated <slug>|--all')
         return 2
     w = _world(a)
     if not a.mannequin:
@@ -380,10 +387,39 @@ def cmd_hero(a) -> int:
 
 
 def _hero_check(w, slug: str, as_json: bool) -> int:
-    from tadam import actions
+    from tadam import actions, seated
+    from tadam.engine import EngineError
     res = actions.run(w, slug)
     _out(json.dumps(res, ensure_ascii=False, indent=1) if as_json else (slug + ":" + chr(10) + actions.table(res)))
+    # (the studio's picture of the hero seated: made with the check, once per cut of the puppet)
+    if seated.state(w.puppet_dir(slug)) != "ok":
+        try:
+            seated.make(w.puppet_dir(slug), log=(lambda *_: None) if as_json else _out)
+        except EngineError as e:
+            if not as_json:
+                _out(f"the seated picture was not drawn ({e}); run `tadam hero seated {slug}`")
     return 0 if res["passed"] else 1
+
+
+def _hero_seated(w, slug: str | None, every: bool, force: bool) -> int:
+    from tadam import seated
+    from tadam.engine import EngineError
+    if not slug and not every:
+        _out("tadam hero seated <slug>  |  tadam hero seated --all")
+        return 2
+    heroes = [slug] if slug else sorted(p.parent.parent.name for p in (w.root / "heroes").glob("*/puppet/rig.json"))
+    bad = 0
+    for h in heroes:
+        st = seated.state(w.puppet_dir(h))
+        if st == "ok" and not force:
+            _out(f"{h}: {seated.FILE} is up to date")
+            continue
+        try:
+            seated.make(w.puppet_dir(h), log=_out)
+        except EngineError as e:
+            bad += 1
+            _out(f"{h}: not drawn ({e})")
+    return 1 if bad else 0
 
 
 def cmd_set(a) -> int:

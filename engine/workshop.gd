@@ -121,8 +121,9 @@ const PROOF_MAX := 4
 
 # (static: a hero switched, a pair made, a place changed make the stage again; how the action plays, and the pause at
 # its moment, stay: the owner, 05.12 «всё сбрасывается»)
-static var _side := "right"
+static var _side := "left"     # (by default the hero's own RIGHT hand: on the screen the left one - the owner, 13.12: «че у нас левша герой»)
 static var _elbow_say := ""
+static var _seat_pick := ""     # what «сесть» sits on: a thing of the place (its id); "": the workshop's own crate
 static var _energy := 1.0
 static var _speed := 1.0
 var speed := 1.0                    # the clock: 0.25 / 0.5 / 1
@@ -142,6 +143,7 @@ static var drafts: Dictionary = {}       # action id -> the action as edited her
 static var _draft_orig: Dictionary = {}  # action id -> as it was before the first edit
 static var _draft_n: Dictionary = {}     # action id -> edits made
 static var _draft_saved: Dictionary = {} # action id -> the edits counted when it was saved last
+static var _draft_copy: Dictionary = {}  # a copy made here («Копия»), not saved yet -> the action it was copied from
 static var _draft_steps: Dictionary = {} # action id -> the steps (from 0) its edits changed
 var _zoom_settle := 0                     # (steps the camera still takes on a paused stage after the zoom changed)
 static var view_zoom := 1.0              # the master's own look at the stage: further (< 1) or closer (> 1); not the film's
@@ -155,6 +157,7 @@ var _idle := 0
 var _trail: Dictionary = {}         # handle -> [points]
 var _drag := ""
 var _drag_off := Vector2.ZERO
+var _drag_pivot := Vector2.ZERO      # the body's place when a dot was pressed: the lean is counted round it all the drag long
 var _hover := ""
 var _sel := -1                      # the pose card being edited
 var _stamp := ""
@@ -228,6 +231,11 @@ func _ready() -> void:
 			DirAccess.remove_absolute(ev_dir.path_join("events.jsonl"))     # (the events of this window only)
 		if cfg.get("actions_dir", "") != "":
 			world_actions_dir = str(cfg["actions_dir"])
+			_actions.clear()
+		if OS.has_feature("web") and str(cfg.get("live", "")) != "":   # (the master's live actions: _live_tick)
+			live_actions_dir = LIVE_DIR
+			live_is_world = not bool(cfg.get("core", false))
+			DirAccess.make_dir_recursive_absolute(LIVE_DIR)
 			_actions.clear()
 		_load_poses()
 	var heroes := _row_heroes()
@@ -723,6 +731,8 @@ func _one_step(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	super._process(delta)
+	_live_tick(delta)
+	_rec_tick()
 	# (a control never shrinks by itself: once its content was laid out narrow it stayed too tall, cut at the
 	# bottom; it is held at the window's size, the action list scrolls inside)
 	if _panel_bg != null and _panel_bg.size != _panel_want:
@@ -1535,6 +1545,8 @@ func _fill_tiles() -> void:
 		var a: Dictionary = actions()[id]
 		if id.begins_with("_") or id == "rest" or _VERSION.search(id) != null:   # (a kept version: the scenes' own, not offered)
 			continue
+		if a.get("service", false):            # (the engine's own half of something - «поймать» answers a throw - not a movement to pick)
+			continue
 		var title := _title_of(a, id)
 		if q != "" and not (q in id.to_lower() or q in title.to_lower()):
 			continue
@@ -1936,7 +1948,9 @@ func _play(id: String) -> void:
 			items.watch(actors[me if giver == other else other].motion)
 			items.hold_now(actors[giver].motion, "hand_r", pid)
 			_props.append(pid)
-			lines.append({"who": giver, "give": other if giver == me else me})
+			# (apart first, as an action for two: left one behind the other by a hug, the mug went over behind the
+			#  giver's back - the owner, 14.12: «отдаёт герою за спину»)
+			lines.append(_apart_first(actors[giver], actors[other if giver == me else me], {"who": giver, "give": other if giver == me else me}))
 		else:
 			lines.append({"who": me, "do": id, "with": other, "energy": _energy, "speed": _speed, "duration": 2.5})
 	if not paired and act.get("group", "") == "move" and _walks(act):
@@ -2028,6 +2042,25 @@ func _pick_side(v: String) -> void:
 	_replay()
 
 
+func _pick_seat(v: String) -> void:
+	_seat_pick = v
+	_dirty_state = true
+	_replay()
+
+
+## What can be sat on here: the workshop's own crate (""), then the things of the place marked as seats ("seat" in
+## its set.json: where one sits on it, a share of its height from its top).
+func _seats() -> Array:
+	var out: Array = [{"id": "", "title": "ящик"}]
+	for pid: String in _piece_nodes:
+		var pn: Dictionary = _piece_nodes[pid]
+		if pid == "" or pn.get("seat", null) == null:
+			continue
+		var nm: Variant = pn.get("name", null)
+		out.append({"id": pid, "title": str(nm.get("ru", nm.get("en", pid))) if nm is Dictionary else (str(nm) if nm != null else pid)})
+	return out
+
+
 func _pick_elbow(v: String) -> void:
 	_elbow_say = v
 	_dirty_state = true
@@ -2095,8 +2128,24 @@ func _with_props(act: Dictionary, id: String, a: Actor, line: Dictionary) -> Dic
 		var l := {"who": a.id, "play": str(defs[0]["card"]), "for": 3.0, "energy": _energy, "speed": _speed}
 		return l
 	var main_id := ""
+	# the thing is for the hand that ACTS: played on the left side, "right" in the action's file means the left hand
+	# (as tools/action_check.gd does; without it the ball stood in one hand and the other one threw, the owner, 14.12)
+	var left: bool = str(line.get("side", "right")) == "left"
+	var arm_ch: String = "arm_l" if left else "arm_r"
 	for d: Dictionary in defs:
 		var slot := str(d.get("held", ""))
+		if left and slot in ["right", "left"]:
+			slot = "left" if slot == "right" else "right"
+		if d.has("seat"):
+			# «Сидит на»: a thing of the place, or ("") the crate the stage itself puts under a hero with nothing by
+			# it - the same one a film gets. ("~", a test's: as a film says it, «сесть» and no more - what is near)
+			if _seat_pick == "~":
+				return line
+			var l4 := line.duplicate()
+			l4.erase("do")
+			l4["sit"] = _seat_pick if _piece_nodes.has(_seat_pick) else ""
+			l4["for"] = float(line.get("duration", 2.5))
+			return l4
 		var given := _held_pid(slot, a.id)
 		if given != "" and items.items.has(given):               # the thing given in that hand plays the part (the
 			if str(d["id"]) == "item":                           # coffee instead of the mug: drink drinks the coffee)
@@ -2106,13 +2155,18 @@ func _with_props(act: Dictionary, id: String, a: Actor, line: Dictionary) -> Dic
 		var x: float = a.puppet.body_position().x
 		if d.has("at"):
 			var at: Array = d["at"]
-			var out: float = a.motion.floor_reach_x("arm_r") if at[0] is String and at[0] == "reach" else float(at[0]) * a.motion.arm
-			x += out * a.motion._sign("arm_r")
-		items.add(pid, str(d["card"]), Vector2(x, floor_y - 20.0), {"ground_z": a.z}.merged(d.get("def", {})))
+			var out: float = a.motion.floor_reach_x(arm_ch) if at[0] is String and at[0] == "reach" else float(at[0]) * a.motion.arm
+			x += out * a.motion._sign(arm_ch)
+		# (a thing on the floor stands a little NEARER than the hero: at the hero's own depth it is drawn behind the
+		#  legs - the crate stood behind him and jumped to the front as he lifted it, the owner, 14.12)
+		var gz: float = a.z - (0.04 * a.motion.leg if d.has("at") else 0.0)
+		items.add(pid, str(d["card"]), Vector2(x, floor_y - 20.0), {"ground_z": gz}.merged(d.get("def", {})))
+		if d.has("at") and not d.has("held"):
+			items.face_to(pid, a.motion, arm_ch)          # (it stands the way round the acting hand will hold it)
 		items.watch(a.motion)
 		_props.append(pid)
 		if d.has("held"):
-			var hand: String = str(d["held"])
+			var hand: String = slot
 			if hand == "wear":
 				items.wear_now(a.motion, pid)
 			else:
@@ -2436,6 +2490,20 @@ func _apply_pose() -> void:
 
 # ----------------------------------------------------------------------------- «Править кадр» (stage 2)
 
+## A line of hero `a` that needs the two side by side at arm's reach (a thing handed over): as it is when they stand
+## so, else a walk there first with the line after it (the same place an action for two takes: stage.gd _pair_command).
+func _apart_first(a: Actor, b: Actor, line: Dictionary) -> Dictionary:
+	var me: Vector2 = a.puppet.body_position()
+	var them: Vector2 = _from(b, a, b.puppet.body_position())
+	var k: float = space.scale_at(b.z) / maxf(space.scale_at(a.z), 0.001)
+	var gap: float = 0.3 * (a.arm + b.arm * k) + _half_width(a) + _half_width(b) * k
+	var want_x: float = them.x + (-gap if me.x <= them.x else gap)
+	if absf(want_x - me.x) <= 0.12 * a.arm and absf(b.z - a.z) <= 0.05 * a.leg:
+		return line
+	return {"who": a.id, "go": (space.vx + (want_x - space.vx) * space.scale_at(a.z)) / world.x,
+			"depth": b.z / maxf(space.depth, 1.0), "then": "front", "_next": line}
+
+
 ## The run of the chosen action on a hero (the forced-elbow copy "_try" counts; a pair's answering half has its own id).
 func _run_of(a: Actor) -> Variant:
 	if a == null:
@@ -2487,6 +2555,12 @@ func _capture(a: Actor) -> Dictionary:
 			d["wrist"] = snappedf(float(c.now["wrist"]), 1.0)
 		if c.now.get("shoulder", null) is float:
 			d["shoulder"] = snappedf(float(c.now["shoulder"]), 0.01)
+		# a hand the step turns by «aim» (hands on hips: the back of the hand, its own angle) and one resting on the
+		# body keep that while the step is edited: without them a press on a step turned the hand round (the owner, 13.12)
+		if float(c.now.get("aim_w", 0.0)) > 0.5 and c.now.get("aim", null) is float:
+			d["aim"] = snappedf(float(c.now["aim"]), 1.0)
+		if bool(c.now.get("contact", false)):
+			d["contact"] = true
 		p[ch] = d
 	var hc: Variant = a.motion.chans["head"]
 	p["head"] = {"tilt": snappedf(float(hc.now.get("tilt", 0.0)), 1.0), "drop": snappedf(float(hc.now.get("drop", 0.0)), 0.01)}
@@ -2503,6 +2577,8 @@ func _capture(a: Actor) -> Dictionary:
 			lg[f] = [snappedf((fv as Vector2).x, 0.01), snappedf((fv as Vector2).y, 0.01)] if fv is Vector2 else [0.0, 0.0]
 	for k: String in ["drop", "shift"]:
 		lg[k] = snappedf(float(lc.now[k]), 0.01) if lc.now.get(k, null) is float else 0.0
+	if lc.now.get("seat", null) is float:      # (seated: it stays on its seat while a hand is moved; the body's or a
+		lg["seat"] = snappedf(float(lc.now["seat"]), 0.01)      # foot's dot taken, it is a plain pose again: _drag_to)
 	var lf := str(lc.now.get("front", ""))
 	if lf in ["l", "r"]:
 		lg["front"] = lf
@@ -2518,7 +2594,8 @@ func _capture(a: Actor) -> Dictionary:
 
 ## The dots on a pause of an action (the switch «Точки» on): shown, and a press on one starts «Править кадр».
 func _pause_dots() -> bool:
-	return _dots_on and hand_cam <= 0.0 and tab == 0 and paused and chosen != "" and _frame.is_empty() and _main() != null 		and (_run_of(_main()) != null or _held_step() >= 0)
+	# (the owner, 13.12: steps go away - a chosen movement always shows its dots, playing or not; a press holds it there)
+	return _dots_on and hand_cam <= 0.0 and tab == 0 and chosen != "" and _frame.is_empty() and _main() != null
 
 
 func _frame_start() -> void:
@@ -2542,9 +2619,9 @@ func _frame_start() -> void:
 		var mid: bool = r.t < (minf(r.ease_time, 4.0) if lp else r.length) - 2.0 * MotionScript.DT
 		heroes[a.id] = {"run": r.id, "phase": r.step(), "side": r.side, "loop": lp, "mid": mid, "cap": _capture(a)}
 		r.frozen = true
-	if heroes.is_empty():
-		_say("Действие уже кончилось: поставьте паузу, пока оно идёт.")
-		return
+	if heroes.is_empty():               # played to its end, at rest: the dots are on the puppet as it stands (13.12)
+		for a0: Actor in actors.values():
+			heroes[a0.id] = {"run": chosen, "phase": 0, "side": "right", "loop": false, "mid": false, "cap": _capture(a0)}
 	var walking := false                       # (a walk under way: its legs are the walk's, not a pose)
 	for a2: Actor in actors.values():
 		walking = walking or not a2.motion._gait.is_empty()
@@ -3075,6 +3152,97 @@ func _step_inherit(n: int, from: int = -1) -> void:
 	_say("Шаг %d: поза как у шага %d. Правьте её дальше." % [n + 1, from + 1])
 
 
+## «+ шаг» (the owner, 13.12: a step added to a ready movement): a new step after step n, standing in the pose the
+## movement has reached there (every channel still, as «поза как у шага» does); the dots then change it. A step that
+## repeats or only goes back to rest is never followed by a pose: the new one goes before it. Pairs: not yet (their
+## two halves would part).
+func _step_add(n: int) -> void:
+	var m := _main()
+	if chosen == "" or not actions().has(chosen) or m == null:
+		return
+	var did := chosen
+	var def: Dictionary = (drafts[did] if drafts.has(did) else actions()[did]).duplicate(true)
+	if def.has("pair") or def.get("partner_only", false) or def.get("group", "") == "two":
+		_say("В движение вдвоём шаг пока не добавить.")
+		return
+	var pk := _def_phases_key(def, m)
+	var phases: Array = def.get(pk, [])
+	if phases.is_empty():
+		_say("У этого движения нет шагов.")
+		return
+	if n < 0 or n >= phases.size():
+		n = phases.size() - 1
+	var at := n + 1
+	while at - 1 >= 0 and phases[at - 1] is Dictionary and (bool(phases[at - 1].get("loop", false)) or str(phases[at - 1].get("name", "")) == "return"):
+		at -= 1                                 # (after a repeat or the way back the pose would never be reached)
+	var pose := {}
+	for i in at:
+		if phases[i] is Dictionary:
+			var ph: Dictionary = (phases[i] as Dictionary).duplicate(true)
+			_split_arms(ph)
+			for k: String in ph:
+				if not k in ["time", "loop", "name", "ease", "say", "sound", "hold"]:
+					pose[k] = _still(ph[k])
+	var src: Dictionary = phases[at - 1] if at > 0 and phases[at - 1] is Dictionary else {}
+	var step := {"time": snappedf(clampf(float(src.get("time", 0.5)), 0.2, 1.5), 0.05), "ease": "inout"}
+	step.merge(pose)
+	phases.insert(at, step)
+	def[pk] = phases
+	if def.get("repeats", null) is Array:      # (the repeated steps after it move one on)
+		var sets: Array = []
+		for g: Variant in def["repeats"]:
+			if g is Dictionary:
+				var g2: Dictionary = (g as Dictionary).duplicate(true)
+				if int(g2.get("from", 0)) >= at:
+					g2["from"] = int(g2["from"]) + 1
+				if int(g2.get("to", 0)) >= at:
+					g2["to"] = int(g2["to"]) + 1
+				sets.append(g2)
+		def["repeats"] = sets
+	var marks: Array = []
+	for j: Variant in _draft_steps.get(did, []):
+		marks.append(int(j) + 1 if int(j) >= at else int(j))
+	_draft_steps[did] = marks
+	_draft_put(did, def, at)
+	_log("frame", "«%s»: новый шаг %d (поза как в конце шага %d)" % [_title_of(def, did), at + 1, at])
+	_publish_catalog()
+	_seek_to(at)
+	_say("Добавлен шаг %d: пока поза как у шага %d. Потяните точки." % [at + 1, at] if at > 0 else "Добавлен шаг 1. Потяните точки.")
+
+
+## «Копия»: the chosen action, edits and all, as a new one (id `<id>_2`, `_3` …, title «<title> 2»), chosen; a draft
+## till «Сохранить» (then it is a file like any other), «Отменить» takes it away.
+func _action_copy() -> void:
+	if chosen == "" or not actions().has(chosen):
+		return
+	var from := chosen
+	var def: Dictionary = (drafts[from] if drafts.has(from) else actions()[from]).duplicate(true)
+	if def.has("pair") or def.get("partner_only", false):
+		_say("Движение вдвоём пока не скопировать.")
+		return
+	var base := RegEx.create_from_string("_\\d+$").sub(from, "")
+	var lib := ProjectSettings.globalize_path("res://actions")
+	var k := 2
+	while actions().has("%s_%d" % [base, k]) or FileAccess.file_exists(lib.path_join("%s_%d.json" % [base, k])):
+		k += 1
+	var nid := "%s_%d" % [base.left(36), k]
+	var title := RegEx.create_from_string(" \\d+$").sub(_title_of(def, from), "")
+	def["id"] = nid
+	def["title"] = "%s %d" % [title, k]
+	def.erase("author")
+	actions()[nid] = def
+	drafts[nid] = def
+	_draft_copy[nid] = from
+	_draft_n[nid] = 1
+	_draft_steps[nid] = []
+	_log("frame", "копия «%s» → «%s» (%s)" % [_title_of(def, from), def["title"], nid])
+	_publish_catalog()
+	_frame = {}
+	_show_mode(0)
+	_play(nid)
+	_say("Сделана копия: «%s». Правьте её; «Сохранить» запишет новое движение." % def["title"])
+
+
 ## "arms" (both the same) said apart: arm_l and arm_r.
 static func _split_arms(d: Dictionary) -> void:
 	if d.has("arms"):
@@ -3196,6 +3364,21 @@ static func _pose_with_swing(p: Variant, own: Variant) -> Variant:
 
 ## An edited action back as it was (not saved: nothing to undo on disk).
 func _draft_undo(id: String) -> void:
+	if _draft_copy.has(id):                     # (a copy never saved: it goes, its original is chosen again)
+		var from: String = _draft_copy[id]
+		_draft_copy.erase(id)
+		actions().erase(id)
+		drafts.erase(id)
+		_draft_n.erase(id)
+		_draft_saved.erase(id)
+		_draft_steps.erase(id)
+		_log("frame", "копия «%s» убрана" % id)
+		_publish_catalog()
+		if chosen == id:
+			_frame = {}
+			_show_mode(0)
+			_play(from)
+		return
 	if not _draft_orig.has(id):
 		return
 	actions()[id] = _draft_orig[id]
@@ -3240,6 +3423,8 @@ func _frame_state(st: Dictionary) -> void:
 					holds = holds or ph.get(hk, null) is Dictionary
 				steps.append({"name": str(ph.get("name", "")), "loop": bool(ph.get("loop", false)), "time": float(ph.get("time", 0.5)), "holds": holds})
 	st["steps"] = steps
+	st["takes"] = _takes.map(func(t: Dictionary) -> Dictionary: return {"n": int(t["n"]), "seconds": float(t["seconds"])})
+	st["recording"] = _rec_on
 	st["repeats"] = _repeats_out((actions()[chosen] as Dictionary).get("repeats", []) if chosen != "" and actions().has(chosen) else [])
 	st["loops"] = _repeats_out(pose_loops)
 	st["walks"] = _is_walk(chosen)
@@ -4194,6 +4379,15 @@ func _save_pair(id: String, title: String, dir: String, core: bool) -> void:
 
 # ----------------------------------------------------------------------------- the dots
 
+## The hero's own layer seen from the camera's space, where the dots are drawn and the mouse is taken. A hero stands
+## in depth by its layer's own transform (it slides and is sized by how far it is): seated on a thing of the place
+## it went into the depth and its dots stayed where it had stood (15.12). At the front of the stage this is nothing.
+func _dots_rel(a: Actor) -> Transform2D:
+	if camera == null or not camera.on or a == null or a.layer == null:
+		return Transform2D.IDENTITY
+	return camera.transform().affine_inverse() * a.layer.transform
+
+
 func _dot_points(a: Actor) -> Dictionary:
 	var p: Puppet = a.puppet
 	var out := {"hand_l": p.handle_position("hand_l"), "hand_r": p.handle_position("hand_r"),
@@ -4220,6 +4414,10 @@ func _dot_points(a: Actor) -> Dictionary:
 	if not _frame.is_empty() and bool(_frame.get("walk", false)):
 		for k: String in ["foot_l", "foot_r", "knee_l", "knee_r", "body"]:
 			out.erase(k)
+	var rel := _dots_rel(a)
+	if rel != Transform2D.IDENTITY:
+		for k: String in out:
+			out[k] = rel * (out[k] as Vector2)
 	return out
 
 
@@ -4302,7 +4500,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if event.keycode == KEY_F and tab == 1 and not (_save_id != null and (_save_id.has_focus() or _save_title.has_focus())):
 			_fix()
-		elif event.keycode == KEY_SPACE:
+		elif event.keycode == KEY_SPACE and not OS.has_feature("web"):     # (the master's page: Space held = a take)
 			_set_paused(not paused)
 		elif event.keycode in [KEY_LEFT, KEY_RIGHT] and tab == 1 and _look_btns.has(_look_last) 				and not (_save_id != null and (_save_id.has_focus() or _save_title.has_focus())):
 			_step_look(_look_last, -1 if event.keycode == KEY_LEFT else 1)
@@ -4335,7 +4533,9 @@ func _input(event: InputEvent) -> void:
 	if a == null:
 		return
 	var m: Vector2 = get_canvas_transform().affine_inverse() * (event as InputEventMouse).position   # (the event's own spot, never the OS cursor)
-	if (m.x >= SIZE.x or m.y >= SIZE.y - 160.0) and _drag == "":
+	# (the strip at the bottom is the desktop panel's clock under the hero; a page has nothing there, and the feet's
+	# dots stand right on its edge - a press on a foot's lower half was not taken, «вторую ногу никак», 14.12)
+	if (m.x >= SIZE.x or m.y >= SIZE.y - (0.0 if no_panel else 160.0)) and _drag == "":
 		_hover = ""
 		return
 	if camera != null and camera.on:
@@ -4352,6 +4552,8 @@ func _input(event: InputEvent) -> void:
 				_pick_edit(1 - pair_edit)
 				get_viewport().set_input_as_handled()
 			return
+		if not paused:                         # (a dot taken while it plays: the movement stops right there)
+			_set_paused(true)
 		_frame_start()
 		if tab != 1:
 			return
@@ -4398,6 +4600,7 @@ func _dots_mouse(event: InputEvent, a: Actor, m: Vector2) -> bool:
 			if e.pressed and k != "":
 				_drag = k
 				_drag_off = _dot_points(a)[k] - m
+				_drag_pivot = a.puppet.body_position()
 				return true
 			if not e.pressed and _drag != "":
 				_emit("pose", {"dot": _drag, "who": a.id, "pose": _in_angles(pose_now, a)})
@@ -4450,6 +4653,9 @@ func _pick(a: Actor, m: Vector2) -> String:
 ## A dot pulled to a point of the stage: the pose in the action's measures (arm and leg lengths from the
 ## shoulder, the hip, the foot's place; degrees), for the action's right side.
 func _drag_to(a: Actor, k: String, to: Vector2) -> void:
+	to = _dots_rel(a).affine_inverse() * to       # (told where the dots are drawn; the puppet is moved in its own layer)
+	if (k == "body" or k.begins_with("foot") or k.begins_with("knee")) and pose_now.get("legs", null) is Dictionary:
+		(pose_now["legs"] as Dictionary).erase("seat")
 	var mo: MotionScript = a.motion
 	var p: Puppet = a.puppet
 	if k.begins_with("hand"):
@@ -4464,12 +4670,17 @@ func _drag_to(a: Actor, k: String, to: Vector2) -> void:
 		# 28.11: arms crossed on the chest are no gesture, «так даже сделать нельзя было»)
 		var other: String = "hand_" + ("l" if k.right(1) == "r" else "r")
 		if p.chains.has(other):
-			var mid: float = p.body_position().x
-			var own: float = signf(sh0.x - mid)
-			var o_sh: Vector2 = p.joint_position(p.chains[other].a.name)
-			var o_wr: Vector2 = p.joint_position(p.chains[other].end.name)
-			if (o_wr.x - mid) * signf(o_sh.x - mid) < 0.0 and (target.x - mid) * own < 0.0:
-				target.x = mid
+			# (the middle is the BODY's own line, counted in its frame: on a hero lying on his side the line stood
+			# upright through his hips, and a hand laid along the body stopped at it - «руку ровно положить не могу»,
+			# the owner, 14.12)
+			var rn: Node2D = p.root.node
+			var sh_l: Vector2 = rn.to_local(sh0)
+			var t_l: Vector2 = rn.to_local(target)
+			var o_sh: Vector2 = rn.to_local(p.joint_position(p.chains[other].a.name))
+			var o_wr: Vector2 = rn.to_local(p.joint_position(p.chains[other].end.name))
+			if o_wr.x * signf(o_sh.x) < 0.0 and t_l.x * signf(sh_l.x) < 0.0:
+				t_l.x = 0.0
+				target = rn.to_global(t_l)
 		var ch3 := "arm_" + k.right(1)
 		# (the side is the POSE's: the drawn arm lags behind a fast mouse, and read from it the elbow flipped to and fro)
 		var bend: float = 0.0
@@ -4522,44 +4733,67 @@ func _drag_to(a: Actor, k: String, to: Vector2) -> void:
 	elif k.begins_with("foot") and bool(pose_now["legs"].has("hip_l")):
 		# free legs: the foot goes where it is pulled, the leg straight when it is pulled to its full length (the
 		# owner, 28.11: a flying kick, one leg bent, the other straight)
-		var sd2: String = k.right(1)
 		var fc2: Variant = p.chains[k]
-		var hip_at: Vector2 = p.joint_position(fc2.a.name)
-		var kn: Vector2 = p.joint_position(fc2.b.name)
-		var an: Vector2 = p.joint_position(fc2.end.name)
-		var t: Vector2 = to - (p.handle_position(k) - an)
-		var l1: float = hip_at.distance_to(kn)
-		var l2: float = kn.distance_to(an)
-		var d: float = clampf(hip_at.distance_to(t), absf(l1 - l2) + 0.5, l1 + l2 - 0.01)
-		var ang: float = acos(clampf((l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d), -1.0, 1.0))
-		var bend: float = signf((kn - hip_at).cross(an - hip_at))
-		if bend == 0.0:
-			bend = float(_bend.get(k, -mo._sign(k)))
-		_bend[k] = bend
-		var base: float = (t - hip_at).angle()
-		var th2: float = base - bend * ang
-		var knee_at: Vector2 = hip_at + Vector2.from_angle(th2) * l1
-		var sh2: float = (hip_at + Vector2.from_angle(base) * d - knee_at).angle()
-		var s2: float = mo._sign(k)
-		pose_now["legs"]["hip_" + sd2] = snappedf(rad_to_deg(wrapf((PI / 2.0 - (th2 - p.root.node.global_rotation)) * s2, -PI, PI)), 1.0)
-		pose_now["legs"]["knee_" + sd2] = snappedf(rad_to_deg(wrapf((th2 - sh2) * s2, -PI, PI)), 1.0)
+		var t: Vector2 = to - (p.handle_position(k) - p.joint_position(fc2.end.name))
+		_leg_to(a, k, p.joint_position(fc2.a.name), t, p.root.node.global_rotation)
 	elif k.begins_with("foot"):
 		var home: Vector2 = mo.foot_home.get(k, p.handle_position(k))
 		var off := (to - home) / mo.leg
 		pose_now["legs"][k] = [snappedf(clampf(off.x * mo._sign(k), -0.9, 1.1), 0.01), snappedf(clampf(-off.y, 0.0, 1.2), 0.01)]
+		# BOTH feet off the floor: nothing holds him up, he hung in the air as on a chair nobody sees. The legs go
+		# free as they are and he comes down onto the floor (the owner, 14.12: one leg out, the other «никак», and
+		# no way to seat or lay him)
+		var up2 := true
+		for f2: String in ["foot_l", "foot_r"]:
+			var fv: Variant = pose_now["legs"].get(f2, [0.0, 0.0])
+			if not (fv is Array) or float(fv[1]) <= 0.08:
+				up2 = false
+		if up2:
+			_legs_free(a)
+			pose_now["legs"]["drop"] = 0.0
 	elif k == "body":
 		var off2 := (to - mo._rest_body) / mo.leg
-		if off2.y < -0.03:
+		# (well over his standing height: a hero pulled up out of a squat a hair too far had his legs set free as
+		# they were that moment, bent, and stayed hanging so - «встать не может», 14.12. And legs that stood on the
+		# floor hang STRAIGHT from the hips, not as the drawing, still on its way up, has them)
+		if off2.y < -0.1:
+			if not pose_now["legs"].has("hip_l") and _feet_down(pose_now):
+				for sd0: String in ["l", "r"]:
+					pose_now["legs"]["hip_" + sd0] = 0.0
+					pose_now["legs"]["knee_" + sd0] = 0.0
+					pose_now["legs"].erase("foot_" + sd0)
 			_legs_free(a)                        # (up off the floor: in the air, the legs hang from the hips)
-		elif off2.y > 0.03 and pose_now["legs"].has("hip_l"):
+		elif off2.y > 0.03 and pose_now["legs"].has("hip_l") and _legs_under(pose_now):
 			_legs_planted()                      # (pulled down: a squat - the feet back on the floor, the knees bend;
 												 # free legs only went down with the body - the owner, 28.11)
-		var low: float = -1.0 if pose_now["legs"].has("hip_l") else 0.0
-		pose_now["legs"]["drop"] = snappedf(clampf(off2.y, low, 0.6), 0.01)
+												 # Only legs that point down: a hero laid out in the air, legs along
+												 # the body, had them spun round like a fan onto the floor (14.12);
+												 # those stay as laid, and the body falls onto the floor (motion.gd)
+		# pulled down AND well aside, past where a squat can shift: he falls on that side, the legs staying behind
+		# (the owner, 14.12: «тянуть вниз в сторону - он должен падать, ноги должны в сторону идти»). Decided once,
+		# from the mouse against his standing place: nothing here reads the drawn body, so nothing can spin
+		if not pose_now["legs"].has("hip_l") and absf(off2.x) > 0.6 and off2.y > 0.15:
+			_legs_straight()
+			pose_now["body"]["lean"] = signf(off2.x) * 85.0
+		var free2: bool = pose_now["legs"].has("hip_l")
+		# (free legs: the floor holds him, and he falls onto it by himself - a drop pressed him INTO it and the floor
+		# threw him back, «лежит и прыгает»)
+		pose_now["legs"]["drop"] = snappedf(clampf(off2.y, -1.0 if free2 else 0.0, 0.0 if free2 else 0.6), 0.01)
 		pose_now["legs"]["shift"] = snappedf(clampf(off2.x, -0.4, 0.4), 0.01)
 	elif k == "neck":
-		var v := to - p.body_position()
-		pose_now["body"]["lean"] = snappedf(clampf(rad_to_deg(atan2(v.x, -v.y)), -45.0, 45.0), 1.0)
+		# (round the body's place at the PRESS: counted round where the body is drawn now, a body that fell under
+		# the mouse changed its own angle, which moved the body again - it shook and spun like a top, 14.12)
+		var v := to - _drag_pivot
+		var raw: float = rad_to_deg(atan2(v.x, -v.y))
+		var was: float = float(pose_now["body"].get("lean", 0.0))
+		# standing, he leans to 45 degrees; pulled well past that he FALLS: the legs let go of the floor, straight
+		# along the body, and he lies down on his side (the owner, 14.12: «если я его преодолею должен упасть»)
+		if not pose_now["legs"].has("hip_l") and absf(raw) > 62.0:
+			_legs_straight()
+		var lim: float = 95.0 if pose_now["legs"].has("hip_l") else 45.0
+		if absf(raw) > 90.0 and absf(was) > 45.0 and signf(raw) != signf(was):
+			raw = signf(was) * lim               # (the mouse went under him: he stays on the side he lies on)
+		pose_now["body"]["lean"] = snappedf(clampf(raw, -lim, lim), 1.0)
 	elif k == "head":
 		# round the neck joint: aside tilts it; pulled down toward the neck, the head is drawn into the collar
 		var hp: Variant = p.parts["head"]
@@ -4584,6 +4818,61 @@ func _drag_to(a: Actor, k: String, to: Vector2) -> void:
 
 
 ## The legs on the floor again (a squat asked by the body pulled down): the feet back on their places.
+## Whether free legs point down, under the body, as in a squat (both hips within 40 degrees, the body upright):
+## then pulling the body down plants them again.
+static func _legs_under(pose: Dictionary) -> bool:
+	var lg: Dictionary = pose.get("legs", {})
+	var lean: float = float(pose.get("body", {}).get("lean", 0.0)) if pose.get("body", {}) is Dictionary else 0.0
+	return absf(lean) < 30.0 and absf(float(lg.get("hip_l", 0.0))) < 40.0 and absf(float(lg.get("hip_r", 0.0))) < 40.0
+
+
+## A free leg reaching from its hip (at `hip_at`, px) to the ankle place `t`: the leg turns in the hip and bends at the
+## knee the way it bends now; out of reach it points at it, straight. `turn`: the body's turn the hip angle counts from.
+func _leg_to(a: Actor, k: String, hip_at: Vector2, t: Vector2, turn: float) -> void:
+	var p: Puppet = a.puppet
+	var mo: Variant = a.motion
+	var fc: Variant = p.chains[k]
+	var hip_now: Vector2 = p.joint_position(fc.a.name)
+	var kn: Vector2 = p.joint_position(fc.b.name)
+	var an: Vector2 = p.joint_position(fc.end.name)
+	var l1: float = hip_now.distance_to(kn)
+	var l2: float = kn.distance_to(an)
+	var d: float = clampf(hip_at.distance_to(t), absf(l1 - l2) + 0.5, l1 + l2 - 0.01)
+	var ang: float = acos(clampf((l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d), -1.0, 1.0))
+	var bend: float = signf((kn - hip_now).cross(an - hip_now))
+	if bend == 0.0:
+		bend = float(_bend.get(k, -mo._sign(k)))
+	_bend[k] = bend
+	var base: float = (t - hip_at).angle()
+	var th2: float = base - bend * ang
+	var knee_at: Vector2 = hip_at + Vector2.from_angle(th2) * l1
+	var sh2: float = (hip_at + Vector2.from_angle(base) * d - knee_at).angle()
+	var s2: float = mo._sign(k)
+	var sd: String = k.right(1)
+	pose_now["legs"]["hip_" + sd] = snappedf(rad_to_deg(wrapf((PI / 2.0 - (th2 - turn)) * s2, -PI, PI)), 1.0)
+	pose_now["legs"]["knee_" + sd] = snappedf(rad_to_deg(wrapf((th2 - sh2) * s2, -PI, PI)), 1.0)
+
+
+## Planted legs with both feet on their places on the floor.
+static func _feet_down(pose: Dictionary) -> bool:
+	for f: String in ["foot_l", "foot_r"]:
+		var v: Variant = pose.get("legs", {}).get(f, [0.0, 0.0])
+		if not (v is Array) or (v as Array).size() < 2 or absf(float(v[0])) > 0.02 or absf(float(v[1])) > 0.02:
+			return false
+	return true
+
+
+## The legs let go of the floor and hang straight along the body (a fall): free, in angles, said outright - read
+## from a drawing that is still on its way they came out as nonsense (hip 121, knee -89) and he was twisted.
+func _legs_straight() -> void:
+	var lg: Dictionary = pose_now["legs"]
+	for sd: String in ["l", "r"]:
+		lg["hip_" + sd] = 0.0
+		lg["knee_" + sd] = 0.0
+		lg.erase("foot_" + sd)
+	lg["drop"] = 0.0
+
+
 func _legs_planted() -> void:
 	var lg: Dictionary = pose_now["legs"]
 	for sd: String in ["l", "r"]:
@@ -4613,7 +4902,7 @@ func _legs_free(a: Actor) -> void:
 
 func _actions_stamp() -> String:
 	var s := ""
-	for d: String in [ProjectSettings.globalize_path("res://actions"), world_actions_dir]:
+	for d: String in [ProjectSettings.globalize_path("res://actions"), world_actions_dir, live_actions_dir]:
 		if d == "" or not DirAccess.dir_exists_absolute(d):
 			continue
 		for f in DirAccess.get_files_at(d):
@@ -4622,16 +4911,333 @@ func _actions_stamp() -> String:
 	return s
 
 
+# ----------------------------------------------------------------------------- live actions (web)
+# The owner, 13.12: «нужна опция, чтобы ты мог менять, а я сразу видел». In the browser the library is the copy baked
+# into the pack; `tadam master` says, every second, which action files are on disk and when each was changed
+# (cfg "live": /live/actions). A changed one is fetched into LIVE_DIR, which the library reads first, and the action
+# on the stage plays again (_watch_files) - no page reload, no new pack. A file gone from disk goes from LIVE_DIR too.
+
+const LIVE_DIR := "user://live/actions"
+var _live_http: HTTPRequest = null
+var _live_seen: Dictionary = {}    # file name -> its modified time as the master said when it was fetched
+var _live_queue: Array = []        # [name, time] still to fetch
+var _live_t := 1.0
+var _live_busy := false
+
+
+## A TAKE (the owner, 13.12: «зажимаю пробел — идёт запись, отпускаю — всё, что накопилось, даю тебе»): while Space
+## is held the puppets' poses are written 20 times a second (as the dots set them); let go, the take is played back
+## once as it was, a line goes into the journal and the take goes to the master (POST /live/take) for Claude, who
+## turns it into a movement.
+const REC_FPS := 20.0
+const REC_MAX := 60.0                 # seconds: a forgotten Space does not write for ever
+var _rec_on := false
+var _rec_t0 := 0
+var _rec_next := 0.0
+var _rec_frames: Array = []
+var _rec_hands_last := ""
+var _rec_n := 0
+var _take_post: HTTPRequest = null
+var _takes: Array = []                # this session's takes in order: the strip «1 · 2,3 с», «2 · 1,8 с» … (the owner, 13.12)
+
+
+func _rec_start() -> void:
+	if _rec_on:
+		return
+	if tab == 0 and _frame.is_empty() and _pause_dots():   # the movement stops where it is and the take is of the dots' pose,
+		_set_paused(true)                                    # not of a puppet still swinging in its loop (a take of «туда-сюда»)
+		_frame_start()
+	_rec_on = true
+	_rec_t0 = Time.get_ticks_msec()
+	_rec_next = 0.0
+	_rec_frames = []
+	_rec_hands_last = ""
+	_say("● Запись: двигайте точки, отпустите пробел — запись кончится.")
+	_log("rec", "запись %d началась" % (_rec_n + 1))
+
+
+func _rec_tick() -> void:
+	if not _rec_on:
+		return
+	var t := float(Time.get_ticks_msec() - _rec_t0) / 1000.0
+	if t > REC_MAX:
+		_rec_stop()
+		return
+	if t < _rec_next:
+		return
+	_rec_next = t + 1.0 / REC_FPS
+	var fr := {"t": snappedf(t, 0.01), "heroes": _rec_poses()}
+	var hs := JSON.stringify(hand_custom)              # the hand («Кисть») as it changes during the take: fingers that
+	if hs != _rec_hands_last:                          # curl while the arm stays (to beckon) are the movement (13.12)
+		fr["hands"] = hand_custom.duplicate(true)
+		_rec_hands_last = hs
+	_rec_frames.append(fr)
+
+
+## Every hero's pose for a take: the one the dots are on as the dots set it (pose_now: the drawn puppet catches up
+## with it only later - a take of the drawn one missed the whole drag, 13.12), the others as they stand.
+func _rec_poses() -> Dictionary:
+	var heroes := {}
+	var dots_on := tab == 1 or not _frame.is_empty()
+	for a: Actor in actors.values():
+		if dots_on and row == "pair" and (a.id == hero_id or a.id == partner_id):
+			heroes[a.id] = _in_angles(_pose_for(0 if a.id == hero_id else 1).duplicate(true), a)
+		elif dots_on and a == _edited():
+			heroes[a.id] = _in_angles(pose_now.duplicate(true), a)
+		else:
+			heroes[a.id] = _capture(a)
+	return heroes
+
+
+func _rec_stop() -> void:
+	if not _rec_on:
+		return
+	_rec_on = false
+	var t := float(Time.get_ticks_msec() - _rec_t0) / 1000.0
+	if _rec_frames.is_empty():        # a short tap = one pose (the owner, 13.12: «ставлю руку, нажимаю пробел, отпускаю»)
+		_rec_frames.append({"t": 0.0, "heroes": _rec_poses()})
+	_rec_n += 1
+	var titles := {}
+	for a: Actor in actors.values():
+		titles[a.id] = str(_hero_def(a.id).get("title", a.id))
+	var take := {"n": _rec_n, "seconds": snappedf(t, 0.01), "fps": REC_FPS, "action": chosen, "step": _held_step() if tab == 0 else -1,
+		"heroes": titles, "frames": _rec_frames, "hands": hand_custom.duplicate(true), "layers": hand_layer.duplicate(true)}
+	_takes.append(take)
+	_dirty_state = true
+	_log("rec", "запись %d: %.1f с, %d поз" % [_rec_n, t, _rec_frames.size()])
+	_say("Запись %d: %.1f с. Играет, как записалась." % [_rec_n, t])
+	_rec_play(_rec_frames)
+	if OS.has_feature("web") and live_actions_dir != "":
+		if _take_post == null:
+			_take_post = HTTPRequest.new()
+			add_child(_take_post)
+		_take_post.cancel_request()
+		_take_post.request(_live_url("/live/take"), PackedStringArray(["content-type: application/json"]), HTTPClient.METHOD_POST, JSON.stringify(take))
+
+
+func _take_cmd(what: String, n: int) -> void:
+	var hit: Array = _takes.filter(func(t: Dictionary) -> bool: return int(t["n"]) == n)
+	match what:
+		"play":
+			if not hit.is_empty():
+				_rec_play(hit[0]["frames"])
+		"all":                         # ▶ with takes and no steps: all the takes in order, one after another
+			var all: Array = []
+			var off := 0.0
+			for t: Dictionary in _takes:
+				for fr: Dictionary in t["frames"]:
+					all.append({"t": off + float(fr["t"]) + 0.3, "heroes": fr["heroes"]})
+				off += float(t["seconds"]) + 0.3
+			_rec_play(all)
+		"del":
+			_takes = _takes.filter(func(t: Dictionary) -> bool: return int(t["n"]) != n)
+			_log("rec", "запись %d убрана" % n)
+		"clear":
+			_takes = []
+		"send":                        # all the takes, in order, to Claude as ONE movement: POST /live/batch
+			if _takes.is_empty():
+				_say("Записей нет: зажмите пробел и двигайте точки.")
+				return
+			if OS.has_feature("web") and live_actions_dir != "":
+				if _take_post == null:
+					_take_post = HTTPRequest.new()
+					add_child(_take_post)
+				_take_post.cancel_request()
+				_take_post.request(_live_url("/live/batch"), PackedStringArray(["content-type: application/json"]), HTTPClient.METHOD_POST,
+					JSON.stringify({"action": chosen, "takes": _takes}))
+			_log("rec", "передано Claude: записей %d (%s)" % [_takes.size(), ", ".join(_takes.map(func(t: Dictionary) -> String: return str(t["n"])))])
+			_say("Передано Claude: записей %d." % _takes.size())
+	_dirty_state = true
+
+
+## The take played back as it was written: every 2nd pose a step (10 a second), the time between them kept; at its
+## end the hero stays in the take's last pose and the dots are on it (it is the pose they edit next).
+func _rec_play(frames: Array) -> void:
+	if frames.is_empty():
+		return
+	var last_fr: Dictionary = frames[-1]
+	for a: Actor in actors.values():
+		var phases: Array = []
+		var last_t := 0.0
+		for i in range(0, frames.size(), 2):
+			var fr: Dictionary = frames[i]
+			if not (fr["heroes"] as Dictionary).has(a.id):
+				continue
+			var ph := _full(fr["heroes"][a.id])
+			ph["time"] = maxf(float(fr["t"]) - last_t, 0.02) if i > 0 else 0.15
+			last_t = float(fr["t"])
+			phases.append(ph)
+		if phases.is_empty():
+			continue
+		var hold := _full(last_fr["heroes"].get(a.id, phases[-1]))
+		hold["time"] = 1.0
+		hold["loop"] = true
+		phases.append(hold)
+		for r in a.motion.runs:
+			if r.id in ["_pose", "_take"]:
+				r.done = true
+				r.owned.clear()
+		a.motion.runs = a.motion.runs.filter(func(r) -> bool: return not r.done)
+		a.motion.play({"id": "_pose", "phases": phases})
+	var m := _edited()
+	if m != null and (last_fr["heroes"] as Dictionary).has(m.id) and (tab == 1 or not _frame.is_empty()):
+		if row == "pair":
+			pair_pose[pair_edit] = (last_fr["heroes"][m.id] as Dictionary).duplicate(true)
+		pose_now = (last_fr["heroes"][m.id] as Dictionary).duplicate(true)
+
+
+## WHAT IS ON THE STAGE NOW, for Claude (the owner, 13.12: «я выставляю — ты сразу видишь»): twice a second, when it
+## changed, the master gets the chosen movement, the step, every hero's pose as the dots set it (angles, hands,
+## legs, body, head), a new movement's steps and the unsaved edit of the chosen one; Claude reads GET /live/now.
+var _live_post: HTTPRequest = null
+var _live_post_busy := false
+var _live_now_t := 0.0
+var _live_now_last := ""
+
+
+func _live_now_tick(delta: float) -> void:
+	_live_now_t += delta
+	if _live_now_t < 0.5 or _live_post_busy:
+		return
+	_live_now_t = 0.0
+	var heroes := {}
+	for a: Actor in actors.values():
+		# (and the hand as it is posed in «Кисть»: the 3D hand turned, fingers bent - a take of angles only lost it, 13.12)
+		heroes[a.id] = {"title": str(_hero_def(a.id).get("title", a.id)), "pose": _capture(a), "hand": hand_custom.get(a.id, {}), "hand_layer": hand_layer.get(a.id, {})}
+	var r: Variant = _run_of(_main()) if tab == 0 else null
+	var now := {"action": chosen, "title": _title_of(actions()[chosen], chosen) if chosen != "" and actions().has(chosen) else "",
+		"step": (r.step() if r != null and r.i < r.phases.size() else (int(_frame["heroes"].values()[0].get("phase", -1)) if not _frame.is_empty() else _held_step() if tab == 0 else -1)),
+		"editing_step": not _frame.is_empty(), "new_movement": tab == 1, "heroes": heroes,
+		"new_steps": poses if tab == 1 else [], "edit": drafts.get(chosen, null) if chosen != "" else null}
+	var text := JSON.stringify(now)
+	if text == _live_now_last:
+		return
+	_live_now_last = text
+	if _live_post == null:
+		_live_post = HTTPRequest.new()
+		add_child(_live_post)
+	_live_post_busy = true
+	_live_post.request_completed.connect(func(_r: int, _c: int, _h: PackedStringArray, _b: PackedByteArray) -> void: _live_post_busy = false, CONNECT_ONE_SHOT)
+	if _live_post.request(_live_url("/live/now"), PackedStringArray(["content-type: application/json"]), HTTPClient.METHOD_POST, text) != OK:
+		_live_post_busy = false
+		_live_now_last = ""
+
+
+func _live_url(path: String) -> String:
+	return str(JavaScriptBridge.eval("location.origin", true)) + path
+
+
+func _live_tick(delta: float) -> void:
+	if live_actions_dir == "":
+		return
+	_live_now_tick(delta)
+	if _live_busy:
+		return
+	_live_t += delta
+	if _live_t < 1.0:
+		return
+	_live_t = 0.0
+	if _live_http == null:
+		_live_http = HTTPRequest.new()
+		add_child(_live_http)
+	_live_busy = true
+	_live_http.request_completed.connect(_live_got_list, CONNECT_ONE_SHOT)
+	if _live_http.request(_live_url(str(cfg["live"]))) != OK:
+		_live_http.request_completed.disconnect(_live_got_list)
+		_live_busy = false
+		_live_http.queue_free()          # (a stuck request: a new HTTPRequest next time)
+		_live_http = null
+
+
+func _live_got_list(result: int, code: int, _h: PackedStringArray, body: PackedByteArray) -> void:
+	_live_busy = false
+	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
+		return
+	var got: Variant = JSON.parse_string(body.get_string_from_utf8())
+	if not (got is Dictionary) or not (got.get("files", null) is Dictionary):
+		return
+	var files: Dictionary = got["files"]
+	var gone := false
+	for name: String in DirAccess.get_files_at(LIVE_DIR):     # (a copy an earlier visit left counts too)
+		if not files.has(name):
+			_live_seen.erase(name)
+			DirAccess.remove_absolute(LIVE_DIR.path_join(name))
+			gone = true
+	_live_queue.clear()
+	for name: String in files:
+		if str(_live_seen.get(name, "")) != str(files[name]):
+			_live_queue.append([name, files[name]])
+	if _live_queue.is_empty() and not files.is_empty() and not live_is_world and not live_full:
+		live_full = true                  # (every file of the core library is here: the baked copy steps aside)
+		gone = true
+	if gone:
+		_stamp = ""                       # (the watcher reads the library again)
+	_live_next()
+
+
+func _live_next() -> void:
+	if _live_queue.is_empty():
+		return
+	var names: Array = []
+	for it: Array in _live_queue:
+		names.append(str(it[0]))
+	_live_busy = true
+	_live_http.request_completed.connect(_live_got_batch, CONNECT_ONE_SHOT)
+	if _live_http.request(_live_url("%s?get=%s" % [str(cfg["live"]), ",".join(names)])) != OK:
+		_live_http.request_completed.disconnect(_live_got_batch)
+		_live_queue.clear()
+		_live_busy = false
+
+
+## The changed files, all in one answer (a first look fetches the whole library at once: ~90 files).
+func _live_got_batch(result: int, code: int, _h: PackedStringArray, body: PackedByteArray) -> void:
+	_live_busy = false
+	var queue := _live_queue.duplicate()
+	_live_queue.clear()
+	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
+		return
+	var got: Variant = JSON.parse_string(body.get_string_from_utf8())
+	if not (got is Dictionary) or not (got.get("texts", null) is Dictionary):
+		return
+	var texts: Dictionary = got["texts"]
+	var wrote := false
+	for it: Array in queue:
+		var name := str(it[0])
+		var text: Variant = texts.get(name, null)
+		if not (text is String) or not (JSON.parse_string(text) is Dictionary):
+			continue
+		var f := FileAccess.open(LIVE_DIR.path_join(name), FileAccess.WRITE)
+		if f != null:
+			f.store_string(text)
+			f.close()
+			_live_seen[name] = it[1]
+			wrote = true
+			var aid := name.get_basename()
+			if drafts.has(aid) and not _draft_copy.has(aid):   # Claude's new version of it wins over an old unsaved edit
+				drafts.erase(aid)                              # here (the owner, 13.12: «будто ничего не меняется» -
+				_draft_orig.erase(aid)                         # the edit kept playing the movement as it was)
+				_draft_n.erase(aid)
+				_draft_saved.erase(aid)
+				_draft_steps.erase(aid)
+				_log("live", "«%s» пришло новое: несохранённая правка снята" % aid)
+	if wrote:
+		_stamp = ""                       # (a second's clock can miss two writes: the watcher is told outright)
+
+
 ## An action file changed on disk (Claude wrote it): read the library again; the action on the stage plays again.
 func _watch_files() -> void:
 	var st := _actions_stamp()
 	if st != _stamp:
 		_stamp = st
+		# (another action's file, or the chosen one while its step is being edited: the stage is left alone - a
+		# replay would take the owner's step and dots away from under his hand, 13.12)
+		var was := JSON.stringify(actions()[chosen]) if chosen != "" and actions().has(chosen) else ""
 		reload_actions()
 		_overlay_drafts()
 		_fill_tiles()
 		_publish_catalog()
-		if tab == 0 and chosen != "" and actions().has(chosen):
+		var same := chosen != "" and actions().has(chosen) and JSON.stringify(actions()[chosen]) == was
+		if tab == 0 and chosen != "" and actions().has(chosen) and not same and _frame.is_empty():
 			_play(chosen)
 			_say("Файл изменился — «%s» играет заново." % _title_of(actions()[chosen], chosen))
 			_log("file", "файл действия изменился, «%s» играет заново" % _title_of(actions()[chosen], chosen))
@@ -4780,6 +5386,10 @@ func state() -> Dictionary:
 	st["chosen_title"] = _title_of(act, chosen) if not act.is_empty() else ""
 	st["chosen_sided"] = act.get("params", {}).has("side")
 	st["chosen_elbowed"] = not act.is_empty() and _elbow_works(act, chosen)
+	# «Сидит на»: only for an action that sits on something (a seat among its test things)
+	var seated: bool = (act.get("test_items", []) as Array).any(func(d: Dictionary) -> bool: return d.has("seat"))
+	st["seats"] = _seats() if seated else []
+	st["seat"] = _seat_pick if _piece_nodes.has(_seat_pick) else ""
 	if _items_lib.is_empty():
 		_items_lib = _item_catalog()
 	st["items_lib"] = _items_lib
@@ -4845,7 +5455,7 @@ func _catalog() -> Array:
 	var out: Array = []
 	for id: String in actions():
 		var a: Dictionary = actions()[id]
-		if id.begins_with("_") or id == "rest" or _VERSION.search(id) != null:
+		if id.begins_with("_") or id == "rest" or _VERSION.search(id) != null or a.get("service", false):
 			continue
 		out.append({"id": id, "title": _title_of(a, id), "group": str(a.get("group", "other")),
 			"group_title": GROUP_TITLES.get(str(a.get("group", "other")), str(a.get("group", "other"))),
@@ -5039,6 +5649,26 @@ func run(line: String) -> void:
 				var mw := _at_hero(":".join(bits.slice(1)))
 				_mark_arm = str(mw[0])
 				_mark_hero = str(mw[1][0]) if ":".join(bits.slice(1)).contains("@") and not (mw[1] as Array).is_empty() else ""
+		"where":                       # where:<file>: where the main hero's dots are (stage px); where: (the web page) the
+			var wa := _edited()        # dots' places in the window (window.tadamDots), for a test with a real mouse
+			if bits.size() > 1 and bits[1] != "":
+				var pts := _dot_points(wa)
+				var out := {}
+				for k: String in pts:
+					out[k] = [(pts[k] as Vector2).x, (pts[k] as Vector2).y]
+				var wf := FileAccess.open(":".join(bits.slice(1)), FileAccess.WRITE)
+				wf.store_string(JSON.stringify(out))
+				wf.close()
+			elif wa != null and OS.has_feature("web"):
+				var wo := {}
+				var wt: Transform2D = get_canvas_transform()
+				if camera != null and camera.on:
+					wt = wt * camera.transform()
+				var wp := _dot_points(wa)
+				for wk: String in wp:
+					var wv: Vector2 = wt * (wp[wk] as Vector2)
+					wo[wk] = [snappedf(wv.x / SIZE.x, 0.0001), snappedf(wv.y / SIZE.y, 0.0001)]
+				JavaScriptBridge.eval("window.tadamDots = %s" % JSON.stringify(wo), true)
 		"dots":                        # dots:0 / dots:1: as the «Точки» button does
 			_dots_on = bits[1] == "1"
 		"look":                        # look:arm_r:edge: as the «Правая кисть» buttons do
@@ -5050,6 +5680,8 @@ func run(line: String) -> void:
 			_pick_side(bits[1])
 		"elbow":
 			_pick_elbow(bits[1] if bits.size() > 1 else "")
+		"seat":                        # seat:<piece> / seat: : as the «Сидит на» buttons do
+			_pick_seat(bits[1] if bits.size() > 1 else "")
 		"drag":
 			_drag_to(_edited(), bits[1], Vector2(float(bits[2]), float(bits[3])))
 		"hover":
@@ -5246,7 +5878,7 @@ func run(line: String) -> void:
 			_energy = clampf(float(bits[1]), 0.5, 1.6)
 			_replay()
 		"tempo":                       # tempo:<0.5..1.6>: as «Темп» does
-			_speed = clampf(float(bits[1]), 0.5, 1.6)
+			_speed = clampf(float(bits[1]), 0.5, 3.0)
 			_replay()
 		"stack":                       # stack:1 / stack:0: as «Следующее — поверх этого» does
 			_over_mode = bits.size() > 1 and bits[1] == "1"
@@ -5255,6 +5887,8 @@ func run(line: String) -> void:
 			_pending = {}
 			_due_lines.clear()
 			_let_go()
+			_clear_props()             # (the thing an action was given for its try - the mug of «положить» left on the
+			                           #  floor - goes too: «Сбросить» left it lying, the owner, 14.12)
 			_set_paused(false)
 			_stopped = true
 			_put_held()
@@ -5301,6 +5935,17 @@ func run(line: String) -> void:
 					_frame_replay(true)
 			else:
 				_frame_start()
+		"rec":                         # rec:on / rec:off: the page's Space held / let go - a take of what the dots do
+			if bits.size() > 1 and bits[1] == "on":
+				_rec_start()
+			elif bits.size() > 1 and bits[1] == "off":
+				_rec_stop()
+		"take":                        # take:play:<n> | take:del:<n> | take:send | take:clear - the strip of takes
+			_take_cmd(bits[1] if bits.size() > 1 else "", int(bits[2]) if bits.size() > 2 else -1)
+		"stepadd":                     # stepadd:<n>: «+ шаг» on the chosen action: a new step after step n (from 0), the pose as it stands there
+			_step_add(int(bits[1]) if bits.size() > 1 else -1)
+		"copyact":                     # copyact: «Копия»: the chosen action (with its edits) as a new one «<title> 2», chosen
+			_action_copy()
 		"inherit":                     # inherit:<n>[:<from>]: step n (from 0) of the chosen action takes the pose of step <from> (none: the one before it)
 			_step_inherit(int(bits[1]) if bits.size() > 1 else 0, int(bits[2]) if bits.size() > 2 else -1)
 		"repeat":                      # repeat:<from>:<to>:<times>: steps from..to (from 1) play <times> times over (0 | 1: once again). A new movement: its cards; else the chosen action
@@ -5324,6 +5969,7 @@ func run(line: String) -> void:
 				for did: String in drafts:
 					files["actions/%s.json" % did] = drafts[did]
 					_draft_saved[did] = _draft_n.get(did, 0)
+					_draft_copy.erase(did)             # (a saved copy is a file now: «Отменить» no longer takes it away)
 				_log("save", "сохранены правки действий: %s" % ", ".join(drafts.keys()))
 				_emit("saved", {"kind": "draft", "files": files})
 			elif bits.size() > 1 and bits[1] == "undo":
@@ -5338,14 +5984,6 @@ func run(line: String) -> void:
 			_set_life()
 		"select":                      # select:<n>: the n-th pose onto the hero (1 = the first)
 			_select_pose(int(bits[1]) - 1)
-		"where":                       # where:<file>: where the main hero's dots are (stage px)
-			var pts := _dot_points(_edited())
-			var out := {}
-			for k: String in pts:
-				out[k] = [(pts[k] as Vector2).x, (pts[k] as Vector2).y]
-			var wf := FileAccess.open(":".join(bits.slice(1)), FileAccess.WRITE)
-			wf.store_string(JSON.stringify(out))
-			wf.close()
 		"track":
 			_track = ":".join(bits.slice(1))
 		"poses":

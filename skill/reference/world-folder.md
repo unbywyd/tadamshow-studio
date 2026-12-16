@@ -10,7 +10,9 @@ cover.png                  the world's cover, vertical: cover.png, cover.jpg or 
 heroes/<slug>/hero.json    name, trait (ru/en), about (for you), height (schema/hero.json)
 heroes/<slug>/puppet/      the puppet: meta.json ("name" = the hero's slug; every paid call with its usage),
                            rig.json, parts/*.png, portrait.png and sheet.png (sent: the site shows them as the hero's
-                           pictures), report.json, actions.json (tadam hero check)
+                           pictures), report.json, actions.json (tadam hero check), seated.png (the hero seated, drawn
+                           by the engine with `tadam hero check` or `tadam hero seated`: the studio's picture of a
+                           seated hero)
 sets/<slug>/               kit.json (what to paint), set.json (the set as data), meta.json (the paid calls), room.png,
                            pieces, far layers
 media/                     music, ambience, props held by heroes (named from the script by file name)

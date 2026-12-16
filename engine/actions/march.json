@@ -27,12 +27,40 @@
    "body": {
     "lean": -3
    },
-   "head": -6
+   "head": -6,
+   "arm_r": {
+    "raise": {
+     "base": 46,
+     "amp": 44,
+     "rate": 1.0
+    },
+    "elbow": {
+     "base": -70,
+     "amp": -60,
+     "rate": 1.0
+    }
+   },
+   "arm_l": {
+    "raise": {
+     "base": 46,
+     "amp": 44,
+     "rate": 1.0,
+     "phase": 0.5
+    },
+    "elbow": {
+     "base": -70,
+     "amp": -60,
+     "rate": 1.0,
+     "phase": 0.5
+    }
+   }
   },
   {
    "time": 0.4,
    "body": "rest",
-   "head": "rest"
+   "head": "rest",
+   "arm_r": "rest",
+   "arm_l": "rest"
   }
  ]
 }

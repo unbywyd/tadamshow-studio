@@ -13,7 +13,10 @@
     ],
     "look": "palm"
    },
-   "head": -4
+   "head": {
+    "tilt": 9,
+    "drop": 0.08
+   }
   },
   {
    "time": 1.0

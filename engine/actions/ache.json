@@ -1,0 +1,94 @@
+{
+ "id": "ache",
+ "title": "болит голова (или зуб)",
+ "group": "feeling",
+ "covers_face": true,
+ "params": {
+  "side": "right"
+ },
+ "hands": {
+  "ache_hand": {
+   "free": true,
+   "index": [
+    10.0,
+    10.0,
+    5.0
+   ],
+   "middle": [
+    12.0,
+    10.0,
+    5.0
+   ],
+   "pinky": [
+    16.0,
+    12.0,
+    5.0
+   ],
+   "pitch": -16.0,
+   "ring": [
+    14.0,
+    12.0,
+    5.0
+   ],
+   "roll": 52.0,
+   "thumb": [
+    -10.0,
+    0.0,
+    0.0
+   ],
+   "together": 0.0,
+   "turn": 14.0
+  }
+ },
+ "phases": [
+  {
+   "time": 0.5,
+   "ease": "inout",
+   "arm_l": {
+    "raise": -1,
+    "elbow": -142,
+    "wrist": 67,
+    "look": "ache_hand"
+   },
+   "arm_r": {
+    "raise": 40,
+    "elbow": -78
+   },
+   "body": {
+    "lean": -9
+   },
+   "head": {
+    "tilt": -30,
+    "drop": 0.25
+   }
+  },
+  {
+   "time": 3.34,
+   "loop": true,
+   "head": {
+    "tilt": {
+     "base": -28,
+     "amp": 6,
+     "rate": 0.6
+    },
+    "drop": 0.25
+   },
+   "body": {
+    "lean": {
+     "base": -9,
+     "amp": 2,
+     "rate": 0.6
+    }
+   }
+  },
+  {
+   "name": "return",
+   "time": 0.5,
+   "ease": "inout",
+   "arm_r": "rest",
+   "arm_l": "rest",
+   "head": "rest",
+   "body": "rest"
+  }
+ ]
+}

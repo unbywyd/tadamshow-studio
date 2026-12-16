@@ -3,47 +3,110 @@
  "title": "отмахнуться",
  "group": "gesture",
  "params": {
-  "side": "right"
+  "side": "left"
  },
  "phases": [
   {
-   "time": 0.3,
+   "time": 0.16,
+   "ease": "in",
    "arm_r": {
-    "at": [
-     0.7,
-     0.05
-    ],
-    "look": "back"
-   },
-   "head": -8
+    "raise": 6,
+    "elbow": -72,
+    "look": "relaxed",
+    "front": false,
+    "shoulder": 0
+   }
   },
   {
-   "time": 1.4,
-   "loop": true,
+   "time": 0.14,
+   "ease": "linear",
    "arm_r": {
-    "at": {
-     "base": [
-      0.7,
-      0.05
-     ],
-     "amp": [
-      0.06,
-      0.04
-     ],
-     "rate": 2.2
-    },
-    "wrist": {
-     "base": 0,
-     "amp": 22,
-     "rate": 2.2
-    }
+    "raise": -6,
+    "elbow": -101,
+    "look": "relaxed",
+    "front": false,
+    "shoulder": 0
+   }
+  },
+  {
+   "time": 0.16,
+   "ease": "out",
+   "arm_r": {
+    "raise": -23,
+    "elbow": -112,
+    "look": "relaxed",
+    "front": false,
+    "shoulder": 0
+   }
+  },
+  {
+   "time": 0.15,
+   "arm_r": {
+    "raise": -23,
+    "elbow": -112,
+    "look": "relaxed",
+    "front": false,
+    "shoulder": 0
+   }
+  },
+  {
+   "time": 0.06,
+   "ease": "in",
+   "arm_r": {
+    "raise": -22,
+    "elbow": -84,
+    "look": "relaxed",
+    "front": false,
+    "shoulder": 0
+   }
+  },
+  {
+   "time": 0.08,
+   "ease": "out",
+   "arm_r": {
+    "raise": -40,
+    "elbow": -10,
+    "look": "relaxed",
+    "front": false,
+    "shoulder": 0
+   }
+  },
+  {
+   "time": 0.3,
+   "arm_r": {
+    "raise": -35,
+    "elbow": -10,
+    "look": "relaxed",
+    "front": false,
+    "shoulder": 0
+   }
+  },
+  {
+   "time": 0.14,
+   "ease": "in",
+   "arm_r": {
+    "raise": -24,
+    "elbow": -6,
+    "look": "relaxed",
+    "front": false,
+    "shoulder": 0
+   }
+  },
+  {
+   "time": 0.12,
+   "ease": "linear",
+   "arm_r": {
+    "raise": -6,
+    "elbow": -3,
+    "look": "relaxed",
+    "front": false,
+    "shoulder": 0
    }
   },
   {
    "name": "return",
-   "time": 0.45,
-   "arm_r": "rest",
-   "head": "rest"
+   "time": 0.15,
+   "arm_r": "rest"
   }
  ]
 }

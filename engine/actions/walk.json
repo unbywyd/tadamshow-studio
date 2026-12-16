@@ -13,7 +13,41 @@
    "legs": {
     "walk": "$dist",
     "speed": "$pace"
+   },
+   "arm_r": {
+    "raise": {
+     "base": 25,
+     "amp": 11,
+     "rate": 1.15
+    },
+    "elbow": {
+     "base": -57,
+     "amp": -15,
+     "rate": 1.15
+    },
+    "look": "fist"
+   },
+   "arm_l": {
+    "raise": {
+     "base": 25,
+     "amp": 11,
+     "rate": 1.15,
+     "phase": 0.5
+    },
+    "elbow": {
+     "base": -57,
+     "amp": -15,
+     "rate": 1.15,
+     "phase": 0.5
+    },
+    "look": "fist"
    }
+  },
+  {
+   "time": 0.35,
+   "ease": "inout",
+   "arm_r": "rest",
+   "arm_l": "rest"
   }
  ],
  "test": {

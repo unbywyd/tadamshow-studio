@@ -5,26 +5,20 @@
  "params": {},
  "phases": [
   {
-   "time": 0.5,
+   "time": 0.3,
+   "ease": "inout",
    "legs": {
-    "drop": 0.32
-   },
-   "arms": {
-    "at": [
-     0.55,
-     0.25
-    ]
+    "drop": 0.29
    }
   },
   {
-   "time": 0.6
+   "time": 0.3
   },
   {
    "name": "return",
-   "time": 0.5,
-   "legs": "rest",
-   "arm_r": "rest",
-   "arm_l": "rest"
+   "time": 0.3,
+   "ease": "inout",
+   "legs": "rest"
   }
  ]
 }

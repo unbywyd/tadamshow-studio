@@ -1,0 +1,75 @@
+{
+ "id": "fiddle",
+ "title": "копошиться (мешать, возиться внизу)",
+ "group": "gesture",
+ "params": {
+  "side": "right"
+ },
+ "phases": [
+  {
+   "time": 0.45,
+   "ease": "inout",
+   "arm_r": {
+    "at": [
+     -0.1,
+     0.86
+    ],
+    "exact": true,
+    "wrist": -40
+   },
+   "arm_l": {
+    "raise": 24,
+    "elbow": -6
+   },
+   "body": {
+    "lean": 16
+   },
+   "head": 6,
+   "legs": {
+    "drop": 0.08
+   }
+  },
+  {
+   "time": 3.0,
+   "loop": true,
+   "arm_r": {
+    "at": {
+     "base": [
+      -0.2,
+      0.86
+     ],
+     "amp": [
+      0.1,
+      0.06
+     ],
+     "circle": true,
+     "rate": 1.35
+    },
+    "exact": true,
+    "wrist": {
+     "base": -40,
+     "amp": 22,
+     "rate": 1.35,
+     "phase": 0.25
+    }
+   },
+   "body": {
+    "lean": {
+     "base": 16,
+     "amp": 1.5,
+     "rate": 1.35
+    }
+   }
+  },
+  {
+   "name": "return",
+   "time": 0.45,
+   "ease": "inout",
+   "arm_r": "rest",
+   "arm_l": "rest",
+   "head": "rest",
+   "body": "rest",
+   "legs": "rest"
+  }
+ ]
+}

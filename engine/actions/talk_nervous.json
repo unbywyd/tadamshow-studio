@@ -1,0 +1,31 @@
+{
+ "id": "talk_nervous",
+ "title": "нервный разговор",
+ "group": "gesture",
+ "params": {
+  "side": "left"
+ },
+ "phases": [
+  {
+   "time": 0.3,
+   "arm_r": {"raise": -9, "elbow": -122, "wrist": 11}
+  },
+  {"time": 0.11, "ease": "out", "arm_r": {"raise": -3, "elbow": -82, "wrist": 11}},
+  {"time": 0.2, "arm_r": {"raise": -4, "elbow": -85, "wrist": 11}},
+  {"time": 0.11, "ease": "out", "arm_r": {"raise": -10, "elbow": -129, "wrist": 11}},
+  {"time": 0.12, "arm_r": {"raise": -10, "elbow": -126, "wrist": 11}},
+  {"time": 0.1, "ease": "out", "arm_r": {"raise": 0, "elbow": -76, "wrist": 11}},
+  {"time": 0.12, "arm_r": {"raise": -2, "elbow": -75, "wrist": 11}},
+  {"time": 0.14, "ease": "out", "arm_r": {"raise": -1, "elbow": -112, "wrist": 11}},
+  {"time": 0.1, "ease": "out", "arm_r": {"raise": -8, "elbow": -70, "wrist": 11}},
+  {"time": 0.13, "ease": "out", "arm_r": {"raise": -6, "elbow": -108, "wrist": 11}},
+  {"time": 0.12, "arm_r": {"raise": -5, "elbow": -96, "wrist": 11}},
+  {"time": 0.11, "ease": "out", "arm_r": {"raise": -5, "elbow": -120, "wrist": 11}},
+  {
+   "name": "return",
+   "time": 0.45,
+   "arm_r": "rest"
+  }
+ ],
+ "repeats": [{"from": 1, "to": 11, "times": 4}]
+}

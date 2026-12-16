@@ -3,7 +3,7 @@
  "title": "рука к сердцу",
  "group": "gesture",
  "params": {
-  "side": "right"
+  "side": "left"
  },
  "phases": [
   {

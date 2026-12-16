@@ -3,7 +3,7 @@
  "title": "рубануть мечом",
  "group": "item",
  "params": {
-  "side": "right"
+  "side": "left"
  },
  "test_items": [
   {

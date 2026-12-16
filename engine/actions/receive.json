@@ -3,7 +3,7 @@
  "title": "принять (взять у другого)",
  "group": "item",
  "params": {
-  "side": "right",
+  "side": "left",
   "item": "@item"
  },
  "phases": [
@@ -22,13 +22,10 @@
    "head": 6
   },
   {
+   "name": "return",
    "time": 0.55,
-   "arm_r": {
-    "at": [
-     0.3,
-     0.62
-    ]
-   },
+   "ease": "inout",
+   "arm_r": "rest",
    "body": "rest",
    "head": "rest"
   }

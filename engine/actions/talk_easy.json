@@ -1,0 +1,28 @@
+{
+ "id": "talk_easy",
+ "title": "лёгкий разговор",
+ "group": "gesture",
+ "params": {
+  "side": "left"
+ },
+ "phases": [
+  {
+   "time": 0.4,
+   "arm_r": {"raise": 12, "elbow": -117, "wrist": 8}
+  },
+  {
+   "time": 1.6,
+   "loop": true,
+   "arm_r": {
+    "raise": {"base": 11, "amp": 3, "rate": 1.25},
+    "elbow": {"base": -117, "amp": 3, "rate": 2.5},
+    "wrist": {"base": 11, "amp": 9, "rate": 2.5, "phase": 0.25}
+   }
+  },
+  {
+   "name": "return",
+   "time": 0.45,
+   "arm_r": "rest"
+  }
+ ]
+}

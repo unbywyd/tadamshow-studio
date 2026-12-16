@@ -1,0 +1,87 @@
+{
+ "id": "phone",
+ "title": "алло (говорить по телефону)",
+ "group": "gesture",
+ "covers_face": true,
+ "params": {
+  "side": "right"
+ },
+ "hands": {
+  "phone_hand": {
+   "free": true,
+   "index": [
+    10.0,
+    10.0,
+    5.0
+   ],
+   "middle": [
+    12.0,
+    10.0,
+    5.0
+   ],
+   "pinky": [
+    16.0,
+    12.0,
+    5.0
+   ],
+   "pitch": -1.0,
+   "ring": [
+    14.0,
+    12.0,
+    5.0
+   ],
+   "roll": 92.0,
+   "thumb": [
+    -10.0,
+    0.0,
+    0.0
+   ],
+   "together": 0.0,
+   "turn": 58.0
+  }
+ },
+ "phases": [
+  {
+   "time": 0.5,
+   "ease": "inout",
+   "arm_l": {
+    "raise": -38,
+    "elbow": -152,
+    "wrist": -29,
+    "shoulder": -0.08,
+    "look": "phone_hand"
+   },
+   "head": {
+    "tilt": -16,
+    "drop": 0.22
+   }
+  },
+  {
+   "time": 2.86,
+   "loop": true,
+   "head": {
+    "tilt": {
+     "base": -19,
+     "amp": 5,
+     "rate": 0.7
+    },
+    "drop": 0.22
+   },
+   "body": {
+    "lean": {
+     "base": 0,
+     "amp": 1.2,
+     "rate": 0.35
+    }
+   }
+  },
+  {
+   "name": "return",
+   "time": 0.5,
+   "ease": "inout",
+   "arm_l": "rest",
+   "head": "rest",
+   "body": "rest"
+  }
+ ]
+}

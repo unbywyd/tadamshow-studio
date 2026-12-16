@@ -4,40 +4,64 @@
  "group": "two",
  "partner_only": true,
  "params": {
-  "side": "right"
+  "side": "left"
  },
  "phases": [
   {
    "time": 0.7,
+   "ease": "inout",
    "arm_r": {
     "raise": 95,
-    "elbow": -55
+    "elbow": -55,
+    "behind": "partner"
    },
    "arm_l": {
-    "raise": -54,
-    "elbow": -6,
+    "at": {
+     "to": "@partner",
+     "on": "hand_far",
+     "dx": -0.04,
+     "dy": 0.0
+    },
+    "look": "shake",
     "front": true,
-    "look": "shake"
+    "contact": true
    }
   },
   {
    "time": 1.3,
+   "arm_r": {
+    "raise": 95,
+    "elbow": -55,
+    "behind": "partner"
+   },
    "arm_l": {
-    "raise": -54,
-    "elbow": {
-     "base": -6,
-     "amp": 7,
-     "rate": 2.5
+    "at": {
+     "to": "@partner",
+     "on": "hand_far",
+     "dx": -0.04,
+     "dy": 0.0
     },
+    "look": "shake",
     "front": true,
-    "look": "shake"
+    "contact": true
+   }
+  },
+  {
+   "time": 0.3,
+   "ease": "inout",
+   "arm_l": {
+    "raise": -30,
+    "elbow": -35,
+    "front": true
    }
   },
   {
    "name": "return",
-   "time": 0.55,
+   "time": 0.45,
+   "ease": "inout",
    "arm_r": "rest",
    "arm_l": "rest"
   }
- ]
+ ],
+ "service": true
 }

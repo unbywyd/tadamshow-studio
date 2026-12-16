@@ -1,0 +1,108 @@
+{
+ "id": "haunch",
+ "title": "на корты",
+ "group": "body",
+ "params": {},
+ "phases": [
+  {
+   "time": 0.3,
+   "ease": "in",
+   "legs": {
+    "drop": 0.25,
+    "foot_l": [
+     0,
+     0
+    ],
+    "foot_r": [
+     0,
+     0
+    ],
+    "shift": 0
+   },
+   "arm_r": {
+    "raise": 25,
+    "elbow": -35
+   },
+   "arm_l": {
+    "raise": 8,
+    "elbow": -25
+   }
+  },
+  {
+   "time": 0.35,
+   "ease": "out",
+   "legs": {
+    "drop": 0.6,
+    "foot_l": [
+     0,
+     0
+    ],
+    "foot_r": [
+     0,
+     0
+    ],
+    "shift": -0.02
+   },
+   "arm_r": {
+    "raise": 50,
+    "elbow": -72
+   },
+   "arm_l": {
+    "raise": 11,
+    "elbow": -51
+   },
+   "body": {
+    "lean": 0
+   },
+   "head": 0
+  },
+  {
+   "time": 1.2,
+   "loop": true,
+   "body": {
+    "lean": {
+     "base": 0,
+     "amp": 1.5,
+     "rate": 0.5
+    }
+   }
+  },
+  {
+   "time": 0.45,
+   "ease": "inout",
+   "legs": {
+    "drop": 0.25,
+    "foot_l": [
+     0,
+     0
+    ],
+    "foot_r": [
+     0,
+     0
+    ],
+    "shift": 0
+   },
+   "arm_r": {
+    "raise": 25,
+    "elbow": -35
+   },
+   "arm_l": {
+    "raise": 8,
+    "elbow": -25
+   },
+   "body": {
+    "lean": 0
+   }
+  },
+  {
+   "name": "return",
+   "time": 0.35,
+   "ease": "out",
+   "legs": "rest",
+   "body": "rest",
+   "arm_r": "rest",
+   "arm_l": "rest",
+   "head": "rest"
+  }
+ ]
+}

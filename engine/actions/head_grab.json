@@ -3,21 +3,160 @@
  "title": "схватиться за голову",
  "group": "gesture",
  "params": {},
+ "hands": {
+  "grab_hand": {
+   "free": true,
+   "index": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "middle": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "pinky": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "pitch": -14.0,
+   "ring": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "roll": 80.0,
+   "thumb": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "together": 0.0,
+   "turn": 0.0
+  }
+ },
  "phases": [
   {
-   "time": 0.4,
-   "arms": {
-    "at": {
-     "to": "ear",
-     "dx": 0.55
-    },
-    "contact": true,
-    "look": "palm",
-    "aim": -80
+   "time": 0.13,
+   "ease": "in",
+   "arm_r": {
+    "raise": 22,
+    "elbow": -64,
+    "wrist": 0,
+    "look": "grab_hand",
+    "front": false,
+    "shoulder": 0
+   },
+   "arm_l": {
+    "raise": 22,
+    "elbow": -64,
+    "wrist": 0,
+    "look": "grab_hand",
+    "front": false,
+    "shoulder": 0
    }
   },
   {
+   "time": 0.11,
+   "ease": "linear",
+   "arm_r": {
+    "raise": 30,
+    "elbow": -108,
+    "wrist": 0,
+    "look": "grab_hand",
+    "front": false,
+    "shoulder": 0
+   },
+   "arm_l": {
+    "raise": 30,
+    "elbow": -108,
+    "wrist": 0,
+    "look": "grab_hand",
+    "front": false,
+    "shoulder": 0
+   }
+  },
+  {
+   "time": 0.11,
+   "ease": "linear",
+   "arm_r": {
+    "raise": 5,
+    "elbow": -135,
+    "wrist": 0,
+    "look": "grab_hand",
+    "front": false,
+    "shoulder": 0
+   },
+   "arm_l": {
+    "raise": 5,
+    "elbow": -135,
+    "wrist": 0,
+    "look": "grab_hand",
+    "front": false,
+    "shoulder": 0
+   }
+  },
+  {
+   "time": 0.1,
+   "ease": "linear",
+   "arm_r": {
+    "raise": -30,
+    "elbow": -142,
+    "wrist": 0,
+    "look": "grab_hand",
+    "front": false,
+    "shoulder": 0
+   },
+   "arm_l": {
+    "raise": -30,
+    "elbow": -142,
+    "wrist": 0,
+    "look": "grab_hand",
+    "front": false,
+    "shoulder": 0
+   }
+  },
+  {
+   "time": 0.14,
+   "ease": "out",
+   "arm_r": {
+    "raise": -50,
+    "elbow": -148,
+    "wrist": 0,
+    "look": "grab_hand",
+    "front": false,
+    "shoulder": 0
+   },
+   "arm_l": {
+    "raise": -50,
+    "elbow": -148,
+    "wrist": 0,
+    "look": "grab_hand",
+    "front": false,
+    "shoulder": 0
+   },
+   "head": -3
+  },
+  {
    "time": 1.6,
+   "arm_r": {
+    "raise": -50,
+    "elbow": -148,
+    "wrist": 0,
+    "look": "grab_hand",
+    "front": false,
+    "shoulder": 0
+   },
+   "arm_l": {
+    "raise": -50,
+    "elbow": -148,
+    "wrist": 0,
+    "look": "grab_hand",
+    "front": false,
+    "shoulder": 0
+   },
    "loop": true,
    "head": {
     "base": 0,
@@ -26,8 +165,89 @@
    }
   },
   {
+   "time": 0.12,
+   "ease": "in",
+   "arm_r": {
+    "raise": -30,
+    "elbow": -142,
+    "wrist": 0,
+    "look": "grab_hand",
+    "front": false,
+    "shoulder": 0
+   },
+   "arm_l": {
+    "raise": -30,
+    "elbow": -142,
+    "wrist": 0,
+    "look": "grab_hand",
+    "front": false,
+    "shoulder": 0
+   }
+  },
+  {
+   "time": 0.1,
+   "ease": "linear",
+   "arm_r": {
+    "raise": 5,
+    "elbow": -135,
+    "wrist": 0,
+    "look": "grab_hand",
+    "front": false,
+    "shoulder": 0
+   },
+   "arm_l": {
+    "raise": 5,
+    "elbow": -135,
+    "wrist": 0,
+    "look": "grab_hand",
+    "front": false,
+    "shoulder": 0
+   }
+  },
+  {
+   "time": 0.1,
+   "ease": "linear",
+   "arm_r": {
+    "raise": 30,
+    "elbow": -108,
+    "wrist": 0,
+    "look": "grab_hand",
+    "front": false,
+    "shoulder": 0
+   },
+   "arm_l": {
+    "raise": 30,
+    "elbow": -108,
+    "wrist": 0,
+    "look": "grab_hand",
+    "front": false,
+    "shoulder": 0
+   }
+  },
+  {
+   "time": 0.1,
+   "ease": "linear",
+   "arm_r": {
+    "raise": 22,
+    "elbow": -64,
+    "wrist": 0,
+    "look": "grab_hand",
+    "front": false,
+    "shoulder": 0
+   },
+   "arm_l": {
+    "raise": 22,
+    "elbow": -64,
+    "wrist": 0,
+    "look": "grab_hand",
+    "front": false,
+    "shoulder": 0
+   }
+  },
+  {
    "name": "return",
-   "time": 0.45,
+   "time": 0.18,
+   "ease": "out",
    "arm_r": "rest",
    "arm_l": "rest",
    "head": "rest"

@@ -3,7 +3,7 @@
  "title": "рука на лицо",
  "group": "gesture",
  "params": {
-  "side": "right"
+  "side": "left"
  },
  "covers_face": true,
  "phases": [
@@ -16,13 +16,24 @@
     "contact": true,
     "look": "palm"
    },
-   "head": -8,
+   "head": {
+    "tilt": -8,
+    "drop": 0.25
+   },
    "body": {
     "lean": -3
    }
   },
   {
-   "time": 1.0
+   "time": 1.6,
+   "head": {
+    "tilt": {
+     "base": -8,
+     "amp": 6,
+     "rate": 1.2
+    },
+    "drop": 0.25
+   }
   },
   {
    "name": "return",

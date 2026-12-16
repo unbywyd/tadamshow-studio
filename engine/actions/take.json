@@ -3,7 +3,7 @@
  "title": "взять (с пола или стола)",
  "group": "item",
  "params": {
-  "side": "right",
+  "side": "left",
   "item": "@item"
  },
  "test_items": [
@@ -24,7 +24,13 @@
      "to": "$item"
     },
     "grab": true,
-    "look": "palm"
+    "look": {
+     "swap": [
+      "palm",
+      "fist"
+     ],
+     "rate": 1.25
+    }
    },
    "legs": {
     "reach": "$item"

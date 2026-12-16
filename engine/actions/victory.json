@@ -5,27 +5,29 @@
  "params": {},
  "phases": [
   {
-   "time": 0.4,
+   "time": 0.35,
    "ease": "out",
-   "arms": {
-    "at": [
-     0.32,
-     -0.88
-    ],
-    "look": "fist"
-   },
-   "head": 0
+   "arm_r": {"raise": 140, "elbow": 10, "look": "fist"},
+   "arm_l": {"raise": 140, "elbow": 10, "look": "fist"},
+   "head": -4
   },
   {
-   "time": 1.2,
+   "time": 2.0,
    "loop": true,
-   "legs": {
-    "drop": {
-     "base": 0.0,
-     "amp": 0.015,
-     "rate": 2.5
-    }
-   }
+   "arm_r": {"raise": {"base": 138, "amp": 7, "rate": 2.0}, "elbow": {"base": 12, "amp": 8, "rate": 2.0, "phase": 0.5}, "look": "fist"},
+   "arm_l": {"raise": {"base": 138, "amp": 7, "rate": 2.0}, "elbow": {"base": 12, "amp": 8, "rate": 2.0, "phase": 0.5}, "look": "fist"},
+   "body": {"lean": {"base": 0, "amp": 5, "rate": 1.0}},
+   "head": {"base": 0, "amp": 7, "rate": 1.0},
+   "legs": {"drop": {"base": 0.0, "amp": 0.025, "rate": 2.0}}
+  },
+  {
+   "name": "return",
+   "time": 0.45,
+   "arm_r": "rest",
+   "arm_l": "rest",
+   "head": "rest",
+   "body": "rest",
+   "legs": "rest"
   }
  ]
 }

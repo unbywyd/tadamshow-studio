@@ -1,0 +1,76 @@
+{
+ "id": "kneel",
+ "title": "присесть на колено",
+ "group": "body",
+ "params": {},
+ "phases": [
+  {
+   "time": 0.5,
+   "ease": "inout",
+   "legs": {
+    "drop": 0.48,
+    "foot_l": [
+     0,
+     0
+    ],
+    "foot_r": [
+     0,
+     0
+    ],
+    "shift": 0.4
+   },
+   "arm_r": {
+    "raise": 13,
+    "elbow": -10
+   },
+   "arm_l": {
+    "raise": 20,
+    "elbow": -23
+   },
+   "body": {
+    "lean": -2
+   },
+   "head": 0
+  },
+  {
+   "time": 1.2,
+   "loop": true,
+   "body": {
+    "lean": {
+     "base": -2,
+     "amp": 1.5,
+     "rate": 0.5
+    }
+   }
+  },
+  {
+   "time": 0.4,
+   "ease": "inout",
+   "legs": {
+    "drop": 0.2,
+    "foot_l": [
+     0,
+     0
+    ],
+    "foot_r": [
+     0,
+     0
+    ],
+    "shift": 0.15
+   },
+   "body": {
+    "lean": 0
+   }
+  },
+  {
+   "name": "return",
+   "time": 0.35,
+   "ease": "out",
+   "legs": "rest",
+   "body": "rest",
+   "arm_r": "rest",
+   "arm_l": "rest",
+   "head": "rest"
+  }
+ ]
+}

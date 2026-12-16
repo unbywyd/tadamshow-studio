@@ -1,0 +1,118 @@
+{
+ "id": "phone_nervous",
+ "title": "нервное алло (топает ногой)",
+ "group": "gesture",
+ "covers_face": true,
+ "params": {
+  "side": "right"
+ },
+ "hands": {
+  "phone_hand": {
+   "free": true,
+   "index": [
+    10.0,
+    10.0,
+    5.0
+   ],
+   "middle": [
+    12.0,
+    10.0,
+    5.0
+   ],
+   "pinky": [
+    16.0,
+    12.0,
+    5.0
+   ],
+   "pitch": -1.0,
+   "ring": [
+    14.0,
+    12.0,
+    5.0
+   ],
+   "roll": 92.0,
+   "thumb": [
+    -10.0,
+    0.0,
+    0.0
+   ],
+   "together": 0.0,
+   "turn": 58.0
+  }
+ },
+ "phases": [
+  {
+   "time": 0.45,
+   "ease": "inout",
+   "arm_l": {
+    "raise": -38,
+    "elbow": -152,
+    "wrist": -29,
+    "shoulder": -0.08,
+    "look": "phone_hand"
+   },
+   "head": {
+    "tilt": -17,
+    "drop": 0.25
+   },
+   "legs": {
+    "hip_l": 6,
+    "knee_l": -12,
+    "hip_r": 5,
+    "knee_r": -2
+   }
+  },
+  {
+   "time": 0.2,
+   "ease": "out",
+   "legs": {
+    "hip_l": 6,
+    "knee_l": -12,
+    "hip_r": 42,
+    "knee_r": -84
+   },
+   "head": {
+    "tilt": -21,
+    "drop": 0.25
+   }
+  },
+  {
+   "time": 0.13,
+   "ease": "in",
+   "legs": {
+    "hip_l": 6,
+    "knee_l": -12,
+    "hip_r": 5,
+    "knee_r": -2
+   },
+   "head": {
+    "tilt": -15,
+    "drop": 0.25
+   }
+  },
+  {
+   "time": 0.17,
+   "legs": {
+    "hip_l": 6,
+    "knee_l": -12,
+    "hip_r": 5,
+    "knee_r": -2
+   }
+  },
+  {
+   "name": "return",
+   "time": 0.45,
+   "ease": "inout",
+   "arm_l": "rest",
+   "head": "rest",
+   "legs": "rest"
+  }
+ ],
+ "repeats": [
+  {
+   "from": 1,
+   "to": 3,
+   "times": 6
+  }
+ ]
+}

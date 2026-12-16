@@ -1,0 +1,120 @@
+{
+ "id": "walk_front",
+ "title": "идти вперёд",
+ "group": "move",
+ "params": {},
+ "phases": [
+  {
+   "time": 0.24,
+   "ease": "out",
+   "legs": {
+    "hip_l": 40,
+    "knee_l": -62,
+    "hip_r": 5,
+    "knee_r": -5
+   },
+   "arm_r": {
+    "raise": 36,
+    "elbow": -72,
+    "look": "fist"
+   },
+   "arm_l": {
+    "raise": 14,
+    "elbow": -42,
+    "look": "fist"
+   },
+   "head": {
+    "tilt": 2,
+    "drop": 0
+   }
+  },
+  {
+   "time": 0.2,
+   "ease": "in",
+   "legs": {
+    "hip_l": 5,
+    "knee_l": -5,
+    "hip_r": 5,
+    "knee_r": -5
+   },
+   "arm_r": {
+    "raise": 25,
+    "elbow": -57,
+    "look": "fist"
+   },
+   "arm_l": {
+    "raise": 25,
+    "elbow": -57,
+    "look": "fist"
+   },
+   "head": {
+    "tilt": 0,
+    "drop": 0
+   }
+  },
+  {
+   "time": 0.24,
+   "ease": "out",
+   "legs": {
+    "hip_l": 5,
+    "knee_l": -5,
+    "hip_r": 40,
+    "knee_r": -62
+   },
+   "arm_l": {
+    "raise": 36,
+    "elbow": -72,
+    "look": "fist"
+   },
+   "arm_r": {
+    "raise": 14,
+    "elbow": -42,
+    "look": "fist"
+   },
+   "head": {
+    "tilt": -2,
+    "drop": 0
+   }
+  },
+  {
+   "time": 0.2,
+   "ease": "in",
+   "legs": {
+    "hip_l": 5,
+    "knee_l": -5,
+    "hip_r": 5,
+    "knee_r": -5
+   },
+   "arm_r": {
+    "raise": 25,
+    "elbow": -57,
+    "look": "fist"
+   },
+   "arm_l": {
+    "raise": 25,
+    "elbow": -57,
+    "look": "fist"
+   },
+   "head": {
+    "tilt": 0,
+    "drop": 0
+   }
+  },
+  {
+   "name": "return",
+   "time": 0.3,
+   "ease": "inout",
+   "legs": "rest",
+   "arm_r": "rest",
+   "arm_l": "rest",
+   "head": "rest"
+  }
+ ],
+ "repeats": [
+  {
+   "from": 0,
+   "to": 3,
+   "times": 3
+  }
+ ]
+}

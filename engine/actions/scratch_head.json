@@ -3,7 +3,7 @@
  "title": "почесать затылок",
  "group": "gesture",
  "params": {
-  "side": "right"
+  "side": "left"
  },
  "phases": [
   {

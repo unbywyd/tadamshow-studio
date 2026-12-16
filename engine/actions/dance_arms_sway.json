@@ -1,0 +1,114 @@
+{
+ "id": "dance_arms_sway",
+ "title": "танец: руки вверх, качаться",
+ "group": "dance",
+ "params": {},
+ "beat_rate": 1.8,
+ "hands": {
+  "sway_palm": {
+   "free": true,
+   "index": [
+    5.0,
+    5.0,
+    0.0
+   ],
+   "middle": [
+    5.0,
+    5.0,
+    0.0
+   ],
+   "pinky": [
+    10.0,
+    8.0,
+    0.0
+   ],
+   "pitch": 0.0,
+   "ring": [
+    8.0,
+    8.0,
+    0.0
+   ],
+   "roll": 180.0,
+   "thumb": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "together": 0.0,
+   "turn": 0.0
+  }
+ },
+ "phases": [
+  {
+   "time": 0.45,
+   "ease": "inout",
+   "arm_l": {
+    "raise": 159,
+    "elbow": 58,
+    "look": "sway_palm"
+   },
+   "arm_r": {
+    "raise": 139,
+    "elbow": 83,
+    "look": "sway_palm"
+   },
+   "head": {
+    "tilt": 14,
+    "drop": 0.25
+   },
+   "body": {
+    "lean": -3
+   },
+   "legs": {
+    "drop": 0.03
+   }
+  },
+  {
+   "time": 3.33,
+   "loop": true,
+   "arm_l": {
+    "raise": {
+     "base": 159,
+     "amp": 4,
+     "rate": 0.9
+    },
+    "elbow": 58,
+    "look": "sway_palm"
+   },
+   "arm_r": {
+    "raise": {
+     "base": 139,
+     "amp": 4,
+     "rate": 0.9,
+     "phase": 0.5
+    },
+    "elbow": 83,
+    "look": "sway_palm"
+   },
+   "body": {
+    "lean": {
+     "base": -3,
+     "amp": 10,
+     "rate": 0.9
+    }
+   },
+   "legs": {
+    "drop": {
+     "base": 0.03,
+     "amp": 0.025,
+     "rate": 1.8
+    }
+   }
+  },
+  {
+   "name": "return",
+   "time": 0.5,
+   "ease": "inout",
+   "arm_r": "rest",
+   "arm_l": "rest",
+   "head": "rest",
+   "body": "rest",
+   "legs": "rest"
+  }
+ ]
+}
