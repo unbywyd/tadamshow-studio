@@ -336,20 +336,24 @@ func _arm_keep() -> float:
 	return clampf(want / (l1 + l2), ARM_KEEP_MIN, 1.0)
 
 
-## The elbow slid up the upper arm and the wrist up the forearm, each to `keep` of its length (sheet px of the rig):
-## the forearm goes up under the sleeve and the hand under the cuff, no drawing stretched.
+## A long arm made shorter, no drawing stretched: the elbow slides up the upper arm to `keep` of its length (the
+## forearm over it). The WRIST stays: slid up the forearm too, it hid a third of a girl's glove under her sleeve (the
+## owner, 17.12: «кисть сильно уходит под руку», a child with grown-up arms on short legs, keep 0.77) - such an arm
+## is left a little longer than the rule. (Taking it all from the upper arm chopped a puffed sleeve flat: the elbow's
+## round cut, _elbow_round, then went far up into it.)
 func _shorten_arms(keep: float) -> void:
 	if keep >= 0.999:
 		return
 	var ps: Dictionary = rig["parts"]
 	for sd: String in ["l", "r"]:
-		for pair: Array in [["upper_arm_" + sd, "forearm_" + sd], ["forearm_" + sd, "hand_" + sd]]:
-			if not (ps.has(pair[0]) and ps.has(pair[1])):
-				continue
-			var top: Vector2 = _v2(ps[pair[0]]["joint"]["at"])
-			var j: Dictionary = ps[pair[1]]["joint"]
-			var at: Vector2 = top + (_v2(j["parent_at"]) - top) * keep
-			j["parent_at"] = [at.x, at.y]
+		var ua := "upper_arm_" + sd
+		var fa := "forearm_" + sd
+		if not (ps.has(ua) and ps.has(fa)):
+			continue
+		var shoulder: Vector2 = _v2(ps[ua]["joint"]["at"])
+		var ej: Dictionary = ps[fa]["joint"]
+		var e: Vector2 = shoulder + (_v2(ej["parent_at"]) - shoulder) * keep
+		ej["parent_at"] = [e.x, e.y]
 
 
 func _clear() -> void:
@@ -579,7 +583,7 @@ func _width_at_wrist(p: Part) -> float:
 
 ## A real 3D hand on the wrist (hand3d.gd): sized by the sleeve like the gloves, hung from the middle of the sleeve's
 ## end, under the forearm; every look is a pose of the same model (no drawings).
-func _hand_3d(p: Part, part_name: String) -> bool:
+func _hand_3d(p: Part, part_name: String, own: Image = null) -> bool:
 	var sleeve := _width_at_wrist(p)
 	if sleeve <= 4.0:
 		sleeve = 40.0
@@ -598,6 +602,9 @@ func _hand_3d(p: Part, part_name: String) -> bool:
 		k = minf(k, k_len)
 	# hand_r is on the right of the picture: the hero's LEFT hand (it faces us)
 	var h = HAND3D.new(part_name.ends_with("_r"), k)
+	var tint: Variant = _glove_tint(p, own)          # (the gloves' colour: rig.json "gloves_colour")
+	if tint != null:
+		h.set_colour(tint)
 	p.node.add_child(h)
 	p.h3d = h
 	if p.parent != null:
@@ -623,7 +630,7 @@ func _hand_3d(p: Part, part_name: String) -> bool:
 	p.knob = Polygon2D.new()
 	p.knob.name = "knob"
 	p.knob.polygon = pts
-	p.knob.color = Color(0.17, 0.17, 0.19)   # the black glove as the 3D hand reads on screen
+	p.knob.color = Color(0.17, 0.17, 0.19) if tint == null else (tint as Color).darkened(0.15)   # the glove as the 3D hand reads on screen
 	p.knob.antialiased = true
 	p.knob.z_index = p.z
 	p.knob.visible = false
@@ -664,9 +671,80 @@ func _sleeve_middle_dx(p: Part) -> float:
 	return (float(lo + hi) * 0.5) - float(x0)
 
 
+## THE GLOVES' COLOUR, the hero's own choice (the owner, 17.12: «как цвет кожи или как текстуры руки или черный"):
+## rig.json "gloves_colour": "black" (as drawn, the default) | "skin" (the colour of the hero's own painted hand) |
+## "sleeve" (the colour of the forearm just above the wrist: fur, a sleeve, a bare arm). The glove keeps its own
+## shading and outline, only its colour changes (_tint_glove).
+func _glove_tint(p: Part, own: Image) -> Variant:
+	var mode := str(rig.get("gloves_colour", "black"))
+	if mode == "skin" and own != null:
+		return _mean_colour(own, Rect2i(), 0.3)
+	if mode == "sleeve" and p.parent != null and p.parent.sprite.texture != null:
+		var im: Image = p.parent.sprite.texture.get_image()
+		if im == null:
+			return null
+		var r: float = float(rig["parts"][p.name]["joint"].get("radius", 20.0))
+		var w: Vector2 = p.node.position - p.parent.sprite.position      # the wrist in the forearm's image
+		return _mean_colour(im, Rect2i(int(w.x - 2.0 * r), int(w.y - 4.0 * r), int(4.0 * r), int(4.0 * r)), 0.12)
+	return null
+
+
+## The mean colour of what is painted (alpha over 0.6, lighter than `min_lum`: not the ink outline) in `box` of the
+## image (the whole image when the box is empty); null when too little is there.
+static func _mean_colour(img: Image, box: Rect2i, min_lum: float) -> Variant:
+	var im := img
+	if im.is_compressed():
+		im = img.duplicate()
+		im.decompress()
+	var r := Rect2i(Vector2i.ZERO, im.get_size())
+	if box.size.x > 0 and box.size.y > 0:
+		r = r.intersection(box)
+	var sum := Color(0, 0, 0, 0)
+	var n := 0
+	for y in range(r.position.y, r.end.y):
+		for x in range(r.position.x, r.end.x):
+			var c := im.get_pixel(x, y)
+			if c.a > 0.6 and c.get_luminance() >= min_lum:
+				sum += c
+				n += 1
+	if n < 10:
+		return null
+	var m: Color = sum / float(n)
+	m.a = 1.0
+	return m
+
+
+## A glove drawing in another colour: its lightness, measured against its own fill (the median) and its outline (the
+## darkest), becomes the colour's - the fill is the colour, the outline a dark shade of it, a highlight lighter.
+static func _tint_glove(im: Image, c: Color) -> void:
+	im.convert(Image.FORMAT_RGBA8)
+	var ls := PackedFloat32Array()
+	for y in im.get_height():
+		for x in im.get_width():
+			var px := im.get_pixel(x, y)
+			if px.a > 0.5:
+				ls.append(px.get_luminance())
+	if ls.size() < 10:
+		return
+	ls.sort()
+	var lo: float = ls[int(ls.size() * 0.03)]
+	var fill: float = ls[int(ls.size() * 0.5)]
+	var span: float = maxf(fill - lo, 0.02)
+	var ink := Color(c.r * 0.22, c.g * 0.22, c.b * 0.22)
+	for y in im.get_height():
+		for x in im.get_width():
+			var px := im.get_pixel(x, y)
+			if px.a <= 0.0:
+				continue
+			var f: float = (px.get_luminance() - lo) / span
+			var out: Color = ink.lerp(c, clampf(f, 0.0, 1.0)) if f < 1.0 else c.lerp(Color.WHITE, clampf((f - 1.0) * 0.5, 0.0, 0.45))
+			out.a = px.a
+			im.set_pixel(x, y, out)
+
+
 func _glove_hand(p: Part, def: Dictionary, own: Image, part_name: String) -> bool:
 	if hands_3d:
-		return _hand_3d(p, part_name)
+		return _hand_3d(p, part_name, own)
 	if _gloves.is_empty():
 		var meta: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://hands".path_join(glove_set).path_join("hands.json")))
 		if not (meta is Dictionary):
@@ -703,12 +781,15 @@ func _glove_hand(p: Part, def: Dictionary, own: Image, part_name: String) -> boo
 		p.z = p.parent.z - 1
 		p.sprite.z_index = p.z
 	var mirror: bool = part_name.ends_with("_l")
+	var tint: Variant = _glove_tint(p, own)
 	p.skins.clear()
 	for look: String in _gloves:
 		var g: Dictionary = _gloves[look]
 		var kl: float = k * float(g.get("scale", 1.0))
 		var im: Image = (g["image"] as Image).duplicate()
 		im.resize(maxi(int(im.get_width() * kl), 2), maxi(int(im.get_height() * kl), 2), Image.INTERPOLATE_LANCZOS)
+		if tint != null:
+			_tint_glove(im, tint)
 		var at: Vector2 = g["at"]
 		if mirror:
 			im.flip_x()

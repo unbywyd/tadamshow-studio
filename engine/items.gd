@@ -286,6 +286,16 @@ func _event(mo: Object, e: Array) -> void:
 				return
 			var it: Item = items[target.substr(1)]
 			var fist: Vector2 = _fist(mo, hand)
+			if it.wearer != null:
+				# taken off the body (a pipe at the mouth: after playing it goes down in the hand - left at the mouth
+				# it hung in the air as the hands came down, the owner, 18.12). Held where the fist took it, on its
+				# middle line: it does not slide in the fist to its grip
+				var d: Vector2 = (_to(it.wearer, it, fist) - it.pos).rotated(-it.rot) / maxf(it.k, 0.0001)
+				var g := Vector2(0.5, clampf(it.grip.y + d.y / maxf(it.px.y, 1.0), 0.0, 1.0))
+				it.pos = _local_to_world(it, g)
+				it.grip = g
+				_tuck(it.wearer, it, true)
+				it.wearer = null
 			m["grab_miss"] = maxf(m["grab_miss"], fist.distance_to(grip_world(it.id, mo, ch)) / mo.arm)
 			m["grabs"] += 1
 			if it.holder != null and it.holder != mo:
@@ -353,6 +363,8 @@ func wear_now(mo: Object, id: String) -> void:
 		_let_go(it)
 	_fit(it, mo)
 	_move(it, mo)
+	var g: Array = it.def.get("grip", [0.5, 0.5])
+	it.grip = Vector2(g[0], g[1])            # (taken down in a hand before, it was held where the fist took it)
 	it.wearer = mo
 	it.wear_k = 0.0
 	it.resting = false

@@ -83,8 +83,10 @@ def cut(stand: np.ndarray, seated: np.ndarray) -> np.ndarray:
     return out
 
 
-def make(pdir: Path, log=print, timeout: float = 300) -> Path:
-    """Draw the hero seated; write <pdir>/seated.png. Raises EngineError when the engine cannot."""
+def make(pdir: Path, log=print, timeout: float = 300, standing: Path | None = None) -> Path:
+    """Draw the hero seated; write <pdir>/seated.png. Raises EngineError when the engine cannot.
+    `standing`: the standing shot (drawn anyway, to measure the figure) is kept there too, cropped to the figure: the
+    picture of the hero as the stage shows it (the master's «Герои» shows it after a hero is made)."""
     pdir = Path(pdir).resolve()
     if not (pdir / "rig.json").is_file():
         raise EngineError(f"{pdir} has no puppet yet")
@@ -133,6 +135,10 @@ def make(pdir: Path, log=print, timeout: float = 300) -> Path:
             return matte(pics[0], pics[1])
 
         stand = draw("stand", None)
+        if standing is not None:
+            x0, y0, x1, y1 = bounds(stand[..., 3], 0.05)
+            crop = stand[max(0, y0 - 8):y1 + 9, max(0, x0 - 8):x1 + 9]
+            Image.fromarray((crop * 255).round().astype(np.uint8), "RGBA").save(standing, optimize=True)
         _, y0, _, y1 = bounds(stand[..., 3], 0.5)
         full = (y1 - y0 + 1) / SIZE[1]
         seated = draw("seat", FLOOR - SEAT * full)

@@ -278,15 +278,37 @@ def centre_joint(solid, dt, top, depth, half):
     return float(x), float(y), float(dt[y, x0:x1].max())
 
 
-def side_joint(dt, v, side, r_child, k, drop=0.0):
+def limb_half_width(solid, top=0.4):
+    """Half the widest row in the top share of a limb piece (a thigh at the hip)."""
+    ys = np.nonzero(solid.any(axis=1))[0]
+    y0, y1 = int(ys.min()), int(ys.max())
+    w = [np.ptp(np.nonzero(r)[0]) for r in solid[y0:y0 + max(1, int((y1 - y0) * top)) + 1] if r.any()]
+    return max(w) / 2.0
+
+
+def block_half_width(solid, mid, band=(0.25, 0.65)):
+    """The widest half of a body block about its centre line, in its middle band (a pelvis: its sides, not the
+    waistband flare or a V-cut bottom)."""
+    ys = np.nonzero(solid.any(axis=1))[0]
+    y0, y1 = int(ys.min()), int(ys.max())
+    best = 0.0
+    for r in solid[int(y0 + (y1 - y0) * band[0]):int(y0 + (y1 - y0) * band[1]) + 1]:
+        xs = np.nonzero(r)[0]
+        if len(xs):
+            best = max(best, min(mid - xs.min(), xs.max() - mid))
+    return best
+
+
+def side_joint(dt, v, side, r_child, k, drop=0.0, strict=False):
     """A shoulder or a hip: hung from the block's real EDGE at that height, `k` limb-radii inside it, so the limb
     sticks out a little past the body outline. Walks towards the middle of the block until the paint is solid
-    (rounded corners). Returns (x, y, radius) or None."""
+    (rounded corners). Returns (x, y, radius) or None; not `strict`, the most solid spot when no row is solid enough."""
     h, w = dt.shape
     y0 = int(round(v * (h - 1)))
     if drop:                                  # a shoulder: the top of the sleeve sits a little below the shoulder line
         y0 = max(y0, int(round(drop * r_child)))
     step = 1 if v < 0.5 else -1
+    best, best_fit = None, 0.0
     for d in range(int(0.25 * h) + 1):
         y = y0 + step * d
         if not 0 <= y < h:
@@ -299,7 +321,12 @@ def side_joint(dt, v, side, r_child, k, drop=0.0):
         x = int(round(xl + inset if side < 0 else xr - inset))
         if dt[y, x] >= 0.7 * inset:
             return float(x), float(y), float(dt[y, x])
-    return None
+        fit = dt[y, x] / (0.7 * inset)
+        if fit > best_fit:
+            best, best_fit = (float(x), float(y), float(dt[y, x])), fit
+    # a block that narrows fast under the pin (briefs drawn as a V) never passes: the most solid spot still holds
+    # the limb better than a joint left unpinned
+    return None if strict else best if best_fit >= 0.5 else None
 
 
 HAND_SHEETS = {"palm": "hands.png", "fist": "hands_fist.png"}
@@ -431,13 +458,15 @@ def neck_corridor(axis, width):
     return axis - half, axis + half
 
 
+HIP_MIN, HIP_MAX = 0.95, 1.35                   # a hip this many thigh half-widths off the middle: legs together .. apart
 SIDE_INSET = {"shoulder": 0.15, "hip": 0.75}   # how deep inside the body edge the limb is pinned, in limb radii
 SIDE_DROP = {"shoulder": 1.3, "hip": 0.0}      # how far below the top of the block, in limb radii (0 = pattern height)
 SHOULDER_OUT = 0.25       # a shoulder pin is this many arm radii outside the chest's side edge
 SHOULDER_DROP = 1.6       # ... and this many arm radii under the top of the chest (the arm's top: 0.6 radii under)
 SHOULDER_DROP_SIDE = 1.3  # the same in a profile puppet, where the shoulder is in the middle of the chest
-HIP_GAP = 0.1             # the thighs stand this share of a thigh radius apart
 NECK_SINK = 0.2           # the neck pin sits this many neck radii under the neckline
+HEAD_IN = 0.5             # ... and this many over the neck's bottom edge on the head (was the end circle's centre: 1)
+WRIST_IN = 0.4            # the wrist pin this many radii over the forearm's end (was the end circle's centre: ~1)
 ARM_CLEAR = 0.12          # at rest at most this share of a hanging arm may lie over the body
 PALM_WRIST = (0.6, 1.6)   # a palm's wrist may be this much thinner or thicker than the hand's own wrist
 ARM_SPREAD_IN = 12        # degrees: the most it turns an arm inward, towards the body
@@ -553,6 +582,12 @@ def cut(pdir, rig_name=None, log=print) -> dict:
         elif kind == "head":                                   # the head sits on its neck stub, under its own centre line
             ax = audit.head_axis(solids[n])
             cx, cy, cr = end_joint(dts[n], top=False, band=END_BAND[kind], corridor=neck_corridor(ax, wc))
+            # the head is UNDER the chest (heromake: the neck under the collar), so how deep the neck goes in is what
+            # the collar hides: the centre of the neck's end circle sank a wide neck so deep that the chest covered a
+            # fat man's chin (17.12); the pin HEAD_IN radii over the neck's real bottom keeps the chin out
+            col = np.nonzero(solids[n][:, min(max(int(round(cx)), 0), solids[n].shape[1] - 1)])[0]
+            if len(col):
+                cy = max(cy, float(col.max()) - HEAD_IN * cr)
         else:                                                  # limbs, hands, feet hang from their top
             cx, cy, cr = end_joint(dts[n], top=True, band=END_BAND[kind])
         if centre:                                             # neck on the chest, waist on the pelvis
@@ -570,14 +605,52 @@ def cut(pdir, rig_name=None, log=print) -> dict:
             elif side == "shoulder":
                 hung = shoulder_joint(solids[parent], sign, cr, SHOULDER_OUT, SHOULDER_DROP)
             else:
-                hung = side_joint(dts[parent], v, sign, cr, SIDE_INSET[side], SIDE_DROP[side])
-                if hung:                          # the legs together: side by side under the middle of the pelvis
+                # both hips as one pair, mirrored about the middle: a pelvis drawn a little lopsided (or stretched
+                # wider) puts the two edges at different rows, and the legs stood uneven
+                mid = axis_x(solids[parent])
+                own, twin = (side_joint(dts[parent], v, sg, cr, SIDE_INSET[side], SIDE_DROP[side], strict=True) for sg in (sign, -sign))
+                if own and twin:
+                    off, hy = (abs(own[0] - mid) + abs(twin[0] - mid)) / 2, (own[1] + twin[1]) / 2
+                elif own or twin:
+                    off, hy = abs((own or twin)[0] - mid), (own or twin)[1]
+                else:
+                    # (no clean edge either side - a ragged hem of moss and roots: found loosely, but still as ONE pair;
+                    # each hip on its own stood 26 px higher than the other, the owner, 18.12 «Моходед с замечаниями»)
+                    own, twin = (side_joint(dts[parent], v, sg, cr, SIDE_INSET[side], SIDE_DROP[side]) for sg in (sign, -sign))
+                    if own and twin:
+                        off, hy = (abs(own[0] - mid) + abs(twin[0] - mid)) / 2, (own[1] + twin[1]) / 2
+                    elif own or twin:
+                        off, hy = abs((own or twin)[0] - mid), (own or twin)[1]
+                    else:
+                        off, hy = None, None
+                if off is not None:
+                    hx, hy = int(round(mid + sign * off)), int(round(hy))
+                    hy = min(max(hy, 0), dts[parent].shape[0] - 1)
+                    hx = min(max(hx, 0), dts[parent].shape[1] - 1)
+                    hung = (float(hx), float(hy), float(dts[parent][hy, hx]))
+                else:
+                    hung = None
+                if hung:
+                    # the legs FILL the pelvis (the owner, 17.12: «бёдра шире, чем надо» — the legs were pulled together
+                    # by the radius of their rounded tops, less than half their width, and the briefs stuck out at the
+                    # sides): a thigh's outer edge under the pelvis's outer edge; never one leg on the other, never
+                    # wide apart
                     mid = axis_x(solids[parent])
-                    hung = (mid + sign * min(abs(hung[0] - mid), cr * (1 + HIP_GAP)), hung[1])
+                    half_t = limb_half_width(solids[n])
+                    half_p = block_half_width(solids[parent], mid)
+                    off = min(max(half_p - half_t, HIP_MIN * half_t), HIP_MAX * half_t)
+                    hung = (mid + sign * off, hung[1])
             px, py = hung[:2] if hung else (u * (wp_ - 1), v * (hp_ - 1))
             pr = cr if hung else 0.0              # pinned by the limb's own disc, which covers the joint
         else:
             px, py, pr = end_joint(dts[parent], top=False, band=END_BAND["limb"])
+            if jname.startswith("wrist"):
+                # the glove hangs from here and its top goes under the sleeve: at the centre of the forearm's rounded
+                # end a third of every hand was hidden (the owner, 17.12: «кисть сильно уходит под руку», «у всех»).
+                # The pin WRIST_IN radii over the sleeve's real end.
+                col = np.nonzero(solids[parent][:, min(max(int(round(px)), 0), wp_ - 1)])[0]
+                if len(col):
+                    py = max(py, float(col.max()) - WRIST_IN * pr)
         p["joint"] = {"name": bp["joint"]["name"], "parent_at": to_sheet(parent, (px, py)), "at": to_sheet(n, (cx, cy)),
                       "radius": round(min(cr, pr), 1)}
         if cr < R_MIN:

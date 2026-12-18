@@ -1905,6 +1905,67 @@ func _reload() -> void:
 	get_tree().reload_current_scene()
 
 
+## A hero redrawn on the disk («Размер»: its gloves, its neck, its width, its height) comes into the browser's
+## user:// again - only its own files, past the browser's cache - and the stage is made anew from them (_reload: the
+## same hero, movement and poses). The whole page loaded the world's 1500 files again for that (the owner, 18.12: «это
+## норм?»). The page waits for window.tadamFetched = {at, error}.
+var _fetch_left: Array = []
+var _fetch_url := ""
+
+
+func _fetch_hero(slug: String) -> void:
+	if not OS.has_feature("web") or not _fetch_left.is_empty() or not slug.is_valid_identifier():
+		return
+	var got: Variant = JSON.parse_string(str(JavaScriptBridge.eval(
+		"JSON.stringify(((window.tadamRecipe || {}).files || []).filter((f) => f.path.indexOf('/heroes/%s/') >= 0))" % slug, true)))
+	if not (got is Array) or (got as Array).is_empty():
+		_fetched("нет файлов героя %s" % slug)
+		return
+	_fetch_left = got
+	var h := HTTPRequest.new()
+	h.accept_gzip = false
+	h.download_chunk_size = 1 << 20
+	add_child(h)
+	h.request_completed.connect(_on_fetched.bind(h))
+	_fetch_next(h)
+
+
+func _fetch_next(h: HTTPRequest) -> void:
+	if _fetch_left.is_empty():
+		h.queue_free()
+		_fetched("")
+		_reload()
+		return
+	var f: Dictionary = _fetch_left[0]
+	DirAccess.make_dir_recursive_absolute(str(f["path"]).get_base_dir())
+	_fetch_url = str(f["url"])
+	if _fetch_url.begins_with("/"):
+		_fetch_url = str(JavaScriptBridge.eval("location.origin", true)) + _fetch_url
+	_fetch_url += ("&" if "?" in _fetch_url else "?") + "t=%d" % Time.get_ticks_usec()     # (not the browser's old copy)
+	if h.request(_fetch_url) != OK:
+		_fetch_left.clear()
+		h.queue_free()
+		_fetched("не скачался %s" % f["url"])
+
+
+func _on_fetched(result: int, code: int, _hd: PackedStringArray, body: PackedByteArray, h: HTTPRequest) -> void:
+	var f: Dictionary = _fetch_left.pop_front()
+	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
+		_fetch_left.clear()
+		h.queue_free()
+		_fetched("не скачался %s (HTTP %d)" % [f["url"], code])
+		return
+	var fa := FileAccess.open(str(f["path"]), FileAccess.WRITE)
+	if fa != null:
+		fa.store_buffer(body)
+		fa.close()
+	_fetch_next(h)
+
+
+func _fetched(error: String) -> void:
+	JavaScriptBridge.eval("window.tadamFetched = %s" % JSON.stringify({"at": Time.get_unix_time_from_system() * 1000.0, "error": error}), true)
+
+
 # ----------------------------------------------------------------------------- mechanics
 
 func _play(id: String) -> void:
@@ -5583,6 +5644,8 @@ func run(line: String) -> void:
 				_log_open = true
 				_log_card.visible = true
 				_fill_log()
+		"fetch":                       # fetch:<hero>: its files again from the page's recipe, then the stage made anew
+			_fetch_hero(bits[1] if bits.size() > 1 else "")
 		"over":                        # over:0 / over:1: as the «Впереди» buttons do (who is in front in a pair)
 			pair_front = int(bits[1])
 			_pair_order()

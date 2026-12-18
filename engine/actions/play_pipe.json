@@ -110,6 +110,31 @@
    }
   },
   {
+   "name": "lower",
+   "time": 0.12,
+   "arm_l": {
+    "at": {
+     "to": "$item",
+     "on": "up"
+    },
+    "contact": true,
+    "look": "fist",
+    "elbow": "out",
+    "hand_front": true
+   },
+   "arm_r": {
+    "at": {
+     "to": "$item",
+     "on": "low"
+    },
+    "contact": true,
+    "look": "fist",
+    "elbow": "out",
+    "hand_front": true,
+    "grab": true
+   }
+  },
+  {
    "name": "return",
    "time": 0.3,
    "arm_l": {

@@ -287,6 +287,9 @@ var _steady: Dictionary = {}        # "arm_l" -> the hand is going somewhere (no
 var _vel: Dictionary = {}
 var _rest_low: Dictionary = {}
 var _grounded := true
+var _air_feet: Dictionary = {}       # in a jump seen from the front: each foot from the body as it pushed off
+var _air_t := 0.0                    # seconds in the air
+const AIR_TUCK := 0.08               # leg lengths the feet are drawn up in the air (seen from the front)
 
 
 ## The puppet must already stand on the floor at its place (as stage.gd puts it) with the physics set up.
@@ -1544,6 +1547,11 @@ func _apply() -> void:
 		lean += float(_gait_look.get("sway", 0.0)) * foot_sign * sin(PI * _walk_u) * _walk_w
 		lean += float(_gait_look.get("wobble", 0.0)) * 9.0 * sin(t * 1.7) * sin(t * 0.63 + 1.0) * _walk_w
 	if phys.airborne:
+		if _grounded:                           # pushed off: where the feet were from the body (held so, _air_legs)
+			for f: String in foot_home:
+				_air_feet[f] = p.target_position(f) - body
+			_air_t = 0.0
+		_air_t += DT
 		_grounded = false
 	else:
 		if not _grounded:                       # landed: the feet stand where they came down
@@ -1614,6 +1622,15 @@ func _apply() -> void:
 			var lift: Vector2 = lg[f]
 			var s := _sign(f)
 			p.set_target(f, (foot_home[f] as Vector2) + Vector2(lift.x * s, -lift.y) * leg)
+	elif view != "side" and not _air_feet.is_empty():
+		# in the air, seen from the front, the legs are HELD under the body as they pushed off, the feet drawn up a
+		# little and the knees out. Let go to hang and swing (in profile they still do), they lagged behind the push
+		# and swung in: the knees met and the feet crossed (the owner, 18.12: «прыгнуть выворачивает колени во внутрь»)
+		var up: float = AIR_TUCK * leg * smoothstep(0.0, 0.15, _air_t)
+		for f: String in foot_home:
+			if _air_feet.has(f):
+				p.set_target(f, body + (_air_feet[f] as Vector2) + Vector2(0.0, -up))
+				p.set_bend(f, "out")
 	# the legs: one drawn over the other ("front": "l" / "r"), the whole leg from the hip, still under the pelvis
 	var lc: Chan = chans["legs"]
 	var lf: String = str(lc.now.get("front", "")) if lc.owner != null else ""

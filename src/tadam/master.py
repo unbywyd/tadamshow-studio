@@ -19,6 +19,18 @@ A small server on 127.0.0.1 serves:
                           are renamed onto it; a version nothing calls any more goes. With --core the actions go into
                           the core library (engine/actions) instead.
     POST /switch          {"n": i} → another of the known worlds (the page loads again)
+    GET  /hero/patterns   «Герои»: the patterns of a new hero (heromake.patterns) and the heroes to take a style from
+    GET  /hero/pattern/<id>.png  a pattern's scheme
+    POST /hero/make       {"about", "sex" woman|man, "age"? adult|child, "lower"? trousers (default)|shorts|underwear|skirt|coat,
+                          "lower_about"? (which ones), "build"?, "name"?, "style"?,
+                          "slug"?, "hat"?, "headwear"?, "gloves"? black|skin|sleeve} (or an old "pattern" instead of the choices) → a job drawing and cutting a new hero into
+                          the folder (Gemini, ~$0.05: GOOGLE_GEMINI_KEY in the master's environment); one at a time
+    GET  /hero/job        that job: {"phase": draw|cut|done|error, "seconds", "result"|"error"}
+    POST /hero/open       {"slug"} → the page loads again with that hero on the stage
+    GET  /hero/size/<slug> its size: {"height" (share of the frame), "width" (1 = as drawn), "can_width", "widths"}
+    POST /hero/size       {"slug", "height"?, "width"?, "gloves"?, "neck"? under|over} → taller/shorter at once, the gloves' colour at once (black|
+                          skin|sleeve: the pictures drawn again); wider/narrower = cut again from its
+                          drawing (a few seconds, no drawing paid); the page loads again to show it
 """
 from __future__ import annotations
 
@@ -27,13 +39,14 @@ import os
 import time
 import re
 import shutil
+import threading
 import urllib.parse
 import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from tadam import proof, workshop
+from tadam import heromake, proof, workshop
 from tadam.jsonfile import write_json
 from tadam.paths import engine_dir
 from tadam.world import World, read_json, write_json
@@ -298,6 +311,23 @@ def make_handler(root: Path, hero: str | None, engine: dict[str, Path], core: bo
     takes: list = []                     # the owner's takes (Space held), the last 30: GET /live/take[/<n>]
     batch: dict = {}                     # «Передать Claude»: his takes in order, one movement (GET /live/batch)
     _batch_dir = Path(os.environ.get("TADAM_CONFIG_DIR") or Path.home() / ".tadam") / "batches"
+    job: dict = {}                       # «Герои»: the new hero being drawn and cut (one at a time)
+
+    def run_job(root: Path, body: dict) -> None:
+        def phase(x: str) -> None:
+            job["phase"] = x
+        try:
+            job["result"] = heromake.make(root, str(body.get("pattern") or ""), str(body.get("about") or ""), name=str(body.get("name") or ""),
+                                          slug=str(body.get("slug") or ""), style=str(body.get("style") or ""), on_phase=phase, log=lambda _: None,
+                                          hat=body["hat"] if isinstance(body.get("hat"), bool) else None,
+                                          headwear=str(body.get("headwear") or ""), sex=str(body.get("sex") or ""),
+                                          age=str(body.get("age") or "adult"), lower=str(body.get("lower") or ""),
+                                          build=str(body.get("build") or ""), gloves=str(body.get("gloves") or "black"),
+                                          lower_about=str(body.get("lower_about") or ""))
+            job["phase"] = "done"
+        except Exception as e:           # (whatever broke, the page says it: a drawing that does not cut, no key, the net)
+            job["phase"], job["error"] = "error", str(e)[:500]
+        job["seconds"] = round(time.time() - job["started"], 1)
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):            # (quiet: the page asks for many files)
@@ -330,7 +360,7 @@ def make_handler(root: Path, hero: str | None, engine: dict[str, Path], core: bo
                 # (two worlds of one title: the folder tells them apart)
                 worlds = [{"title": t if titles.count(t) == 1 else f"{t} · {w.name}", "current": w == root} for w, t in zip(known, titles)]
                 conf = {"pack": "/engine/workshop.pck", "recipe": "/recipe.json", "engine": "/lab/engine/index", "save": "/save",
-                        "usage": "/usage", "title": workshop.world_title(root), "worlds": worlds}
+                        "usage": "/usage", "title": workshop.world_title(root), "worlds": worlds, "heroes": "/hero"}
                 return self._send(f"window.tadamMaster = {json.dumps(conf, ensure_ascii=False)};\n".encode("utf-8"), TYPES[".js"])
             if p == "/lab/engine/index.js":
                 return self._file(engine["js"])
@@ -339,6 +369,8 @@ def make_handler(root: Path, hero: str | None, engine: dict[str, Path], core: bo
             if p == "/engine/workshop.pck":
                 return self._file(engine["pack"])
             if p == "/recipe.json":
+                if now["hero"] and not (root / "heroes" / now["hero"] / "puppet").is_dir():
+                    now["hero"] = None          # (its folder was deleted: the page opens on another hero, not on an error)
                 try:
                     recipe = workshop.web_recipe(root, now["hero"], base_url="/world", proof_url="/proof", core=core)
                     recipe["workshop"]["live"] = "/live/actions"     # (the engine looks there every second: see below)
@@ -383,6 +415,29 @@ def make_handler(root: Path, hero: str | None, engine: dict[str, Path], core: bo
                 if not target.is_relative_to(base):
                     return self._send(b"no", "text/plain", 403)
                 return self._file(target)
+            if p == "/hero/patterns":
+                heroes = sorted(d.name for d in (root / "heroes").iterdir() if (d / "puppet" / "portrait.png").is_file()) if (root / "heroes").is_dir() else []
+                try:
+                    default = heromake.style_picture(root).relative_to(root).as_posix()
+                except heromake.HeroMakeError:
+                    default = ""
+                return self._json({"patterns": [{**x, "scheme": f"/hero/pattern/{x['id']}.png"} for x in heromake.patterns()],
+                                   "styles": heroes, "style": default, "price": heromake.PRICE_USD,
+                                   "key": bool(os.environ.get("GOOGLE_GEMINI_KEY") or os.environ.get("TADAM_HERO_REPLAY")),
+                                   "namer": bool(os.environ.get("DEEPSEEK_API_KEY"))})
+            m = re.fullmatch(r"/hero/pattern/([a-z0-9-]{1,40})\.png", p)
+            if m:
+                return self._file(heromake.PATTERNS / m.group(1) / "scheme.png")
+            m = re.fullmatch(r"/hero/size/([a-z][a-z0-9_]{0,40})", p)
+            if m:
+                try:
+                    return self._json(heromake.size_of(root, m.group(1)))
+                except heromake.HeroMakeError as e:
+                    return self._json({"error": str(e)}, 404)
+            if p == "/hero/job":
+                if not job:
+                    return self._json({"phase": "none"})
+                return self._json({**job, "seconds": job.get("seconds") or round(time.time() - job["started"], 1)})
             if p.startswith("/world/"):
                 target = (root / p[len("/world/"):]).resolve()
                 if not target.is_relative_to(root):
@@ -395,7 +450,7 @@ def make_handler(root: Path, hero: str | None, engine: dict[str, Path], core: bo
 
         def do_POST(self) -> None:
             p = urllib.parse.urlsplit(self.path).path
-            if p not in ("/save", "/switch", "/live/now", "/live/take", "/live/batch"):
+            if p not in ("/save", "/switch", "/live/now", "/live/take", "/live/batch", "/hero/make", "/hero/open", "/hero/size"):
                 return self._send(b"not found", "text/plain", 404)
             try:
                 n = int(self.headers.get("content-length") or 0)
@@ -421,6 +476,30 @@ def make_handler(root: Path, hero: str | None, engine: dict[str, Path], core: bo
                     stage_now.update(body if isinstance(body, dict) else {})
                     stage_now["at"] = time.strftime("%H:%M:%S")
                     return self._json({"ok": True})
+                if p == "/hero/make":
+                    if job.get("phase") in ("draw", "cut"):
+                        raise MasterError("a hero is being made already: wait for it")
+                    if not isinstance(body, dict):
+                        raise MasterError("nothing asked")
+                    job.clear()
+                    job.update({"phase": "draw", "started": time.time(), "ask": {k: body.get(k) for k in ("pattern", "about", "name", "style", "slug", "hat", "headwear", "sex", "age", "lower", "lower_about", "build", "gloves")}})
+                    threading.Thread(target=run_job, args=(now["root"], body), daemon=True).start()
+                    return self._json({"ok": True})
+                if p == "/hero/size":
+                    if job.get("phase") in ("draw", "cut"):
+                        raise MasterError("a hero is being made: wait for it")
+                    if not isinstance(body, dict):
+                        raise MasterError("nothing asked")
+                    num = lambda k: float(body[k]) if isinstance(body.get(k), (int, float)) else None
+                    return self._json(heromake.resize(now["root"], str(body.get("slug") or ""), num("height"), num("width"), log=lambda s: None,
+                                                      gloves=body["gloves"] if isinstance(body.get("gloves"), str) else None,
+                                                      neck=body["neck"] if isinstance(body.get("neck"), str) else None))
+                if p == "/hero/open":
+                    slug = body.get("slug") if isinstance(body, dict) else None
+                    if not isinstance(slug, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,40}", slug) or not (now["root"] / "heroes" / slug / "hero.json").is_file():
+                        raise MasterError("no such hero")
+                    now["hero"] = slug
+                    return self._json({"ok": True})
                 if p == "/switch":
                     worlds = workshop.known_worlds(now["root"])
                     i = body.get("n")
@@ -430,7 +509,7 @@ def make_handler(root: Path, hero: str | None, engine: dict[str, Path], core: bo
                     workshop.remember(now["root"])
                     return self._json({"world": workshop.world_title(now["root"])})
                 return self._json(save_files(now["root"], body.get("files"), body.get("keepOld"), core=core))
-            except (MasterError, ValueError) as e:
+            except (MasterError, heromake.HeroMakeError, ValueError) as e:
                 return self._json({"error": str(e)}, 400)
 
     return Handler

@@ -50,7 +50,9 @@ def _heroes_of(root: Path | str) -> list[dict]:
             heroes.append({"id": s, "title": str(title), "dir": pdir.resolve().as_posix(),
                            "height": float(h) if isinstance(h, (int, float)) else 0.42,
                            "checks": (pdir / "actions.json").resolve().as_posix(),
-                           "ready": readiness(pdir)})
+                           "ready": readiness(pdir),
+                           # (a try-out of the owner's, "test": true in hero.json: the master's picker folds it away)
+                           **({"test": True} if hj.get("test") is True else {})})
     return heroes
 
 
@@ -294,7 +296,7 @@ def web_recipe(root: Path | str, hero: str | None = None, base_url: str = "/worl
 
     for top in ("heroes", "actions", "sets"):
         for p in sorted((root / top).rglob("*")) if (root / top).is_dir() else []:
-            if not p.is_file() or p.suffix in (".bak", ".tmp", ".import", ".off") or p.with_suffix("") in tiled                     or (top == "heroes" and p.name in ("sheet.png", "portrait.png", "report.json")):   # (the cutter's, not the engine's)
+            if not p.is_file() or p.suffix in (".bak", ".tmp", ".import", ".off") or p.with_suffix("") in tiled                     or (top == "heroes" and p.name in ("sheet.png", "portrait.png", "report.json", "drawing.png")):   # (the cutter's, not the engine's)
                 continue
             add(p)
     for p in sorted((root / "media" / "props").glob("*.png")):     # (the props a page gives into the hands)

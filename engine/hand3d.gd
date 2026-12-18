@@ -95,6 +95,15 @@ var _from: Dictionary = {}
 var _to: Dictionary = {}
 var _bt := 1.0
 
+const GLOVE_LIT := 0.82              # the light makes the glove lighter than its colour: this much darker to match the arm
+var glove: StandardMaterial3D        # the glove's one material (black; puppet.gd gives it the hero's colour)
+
+
+## The glove in another colour (the hero's "gloves_colour": its skin, its sleeve).
+func set_colour(c: Color) -> void:
+	glove.albedo_color = Color(c.r * GLOVE_LIT, c.g * GLOVE_LIT, c.b * GLOVE_LIT)
+
+
 ## `left`: the model of an anatomical left hand. k: the picture's scale (the sleeve rule).
 func _init(left: bool, scale_k: float) -> void:
 	k = scale_k
@@ -122,6 +131,7 @@ func _init(left: bool, scale_k: float) -> void:
 	hand.position = -w.origin
 	var back: Vector3 = w.basis.y.normalized()       # the back of the hand faces along the wrist's y
 	var mat := StandardMaterial3D.new()
+	glove = mat
 	mat.albedo_color = Color(0.2, 0.2, 0.22)
 	mat.roughness = 1.0
 	mat.metallic_specular = 0.05

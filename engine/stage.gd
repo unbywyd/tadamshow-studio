@@ -1534,6 +1534,8 @@ func _play_command(a: Actor, line: Dictionary) -> void:
 			items.add(id2, str(w["card"]), a.puppet.body_position(), extra)
 			items.hold_now(mo, "hand_" + str(w.get("hand", "right")).left(1), id2)
 			a.instruments.append(id2)
+	elif items.items[id].wearer != mo and str(items.items[id].def.get("hold", "")) == "wear":
+		items.wear_now(mo, id)                   # (taken down into the hand after playing before: on again to play)
 	var act: String = str(items.items[id].def.get("play", ""))
 	if not actions().has(act):
 		push_warning("stage: no action to play '%s'" % what)
