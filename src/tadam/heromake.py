@@ -98,7 +98,40 @@ def _pictures(pdir: Path, log) -> None:
     if not (pdir / "portrait.png").is_file():
         src = pdir / PREVIEW if (pdir / PREVIEW).is_file() else pdir / "drawing.png"
         if src.is_file():
-            shutil.copy(src, pdir / "portrait.png")
+            frame_portrait(src, pdir / "portrait.png")
+
+
+PAPER = (248, 244, 234)     # the paper of the world's first painted portraits
+
+
+def frame_portrait(src: Path, dst: Path) -> None:
+    """The site's picture of a hero framed like the first painted ones: 1024x1536 paper, the whole figure standing in
+    it with thin margins. A figure cut tight (a tall narrow picture) would be blown up to its head by the cards, which
+    fill their box by width."""
+    im = cv2.imdecode(np.fromfile(str(src), np.uint8), cv2.IMREAD_UNCHANGED)
+    if im is None:
+        raise HeroMakeError(f"not a picture: {src.name}")
+    if im.ndim == 2:
+        im = cv2.cvtColor(im, cv2.COLOR_GRAY2BGR)
+    if im.shape[2] == 3:
+        im = alpha_of(np.dstack([cv2.cvtColor(im, cv2.COLOR_BGR2RGB), np.full(im.shape[:2], 255, np.uint8)]))
+    else:
+        im = cv2.cvtColor(im, cv2.COLOR_BGRA2RGBA)
+    ys, xs = np.nonzero(im[..., 3] > 20)
+    if not len(xs):
+        raise HeroMakeError(f"an empty picture: {src.name}")
+    fig = im[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+    W, H, top, bottom = 1024, 1536, 30, 1500
+    k = min((bottom - top) / fig.shape[0], W * 0.9 / fig.shape[1])
+    fig = cv2.resize(fig, (max(1, round(fig.shape[1] * k)), max(1, round(fig.shape[0] * k))), interpolation=cv2.INTER_AREA)
+    out = np.empty((H, W, 3), np.float32)
+    out[:] = PAPER
+    x, y = (W - fig.shape[1]) // 2, bottom - fig.shape[0]
+    a = fig[..., 3:4].astype(np.float32) / 255
+    box = out[y:y + fig.shape[0], x:x + fig.shape[1]]
+    box[:] = box * (1 - a) + fig[..., :3].astype(np.float32) * a
+    ok, buf = cv2.imencode(".png", cv2.cvtColor(out.round().astype(np.uint8), cv2.COLOR_RGB2BGR))
+    dst.write_bytes(buf.tobytes())
 
 
 # ── patterns and the style ────────────────────────────────────────────────────
