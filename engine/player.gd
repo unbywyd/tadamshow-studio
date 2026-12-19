@@ -202,6 +202,9 @@ func _load_audio() -> void:
 ## The next shot on the stage: the old one goes, the new one is ready at once (its pictures are read now).
 func _shot(i: int) -> void:
 	if stage != null:
+		var fo: Variant = stage.get("focus")
+		if fo != null:
+			fo.release()
 		remove_child(stage)
 		stage.queue_free()
 		stage = null
