@@ -2284,6 +2284,12 @@ func _add_piece(pd: Dictionary) -> void:
 	var dz: float = z
 	if pd.get("draw", null) != null and not pd.get("front", false):
 		dz = space.ground_of(Vector2(rect.get_center().x, world.y * float(pd["draw"]))).y
+	# A THING THAT DOES NOT STAND ON THE FLOOR (a cloud, the moon, a clock or a lantern on the wall: its picture ends
+	# above the floor's far line) is behind every hero, whatever depth it was given (the owner, 19.12: clouds over
+	# heads in the forest, «по дефолту во всех локациях вещи должны быть сзади»). It still slides at its own depth; a
+	# piece of a group goes by its group (a lamp on a desk), a "front" piece stays in front.
+	if space.has_depth() and not pd.get("front", false) and str(pd.get("group", "")) == "" and rect.end.y < space.far_y - 1.0:
+		dz = maxf(dz, space.depth + 1.0)
 	pieces.append({"id": pd.get("id", ""), "layer": layer, "z": z, "own_z": z, "dz": dz, "own_dz": dz, "bias": float(pd.get("bias", 0.25)), "x": rect.get_center().x,
 		"group": str(pd.get("group", "")), "idx": pieces.size()})
 	if str(pd.get("group", "")) != "":

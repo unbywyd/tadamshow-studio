@@ -308,7 +308,9 @@ class Expander:
         if Lk is None:
             return False
         out.update(lead=0.68, trail=0.42, tail=0.3)
-        sx, lx = self.mx(0.42), self.mx(0.6)
+        # (the listener's shoulder at the edge of the picture, the speaker clear of it: at 0.6 a broad listener hid
+        # the speaker whole)
+        sx, lx = self.mx(0.36), self.mx(0.8)
         ln = self.lines.get(str(p.get("say"))) or {}
         two = _sentences(_loc(ln.get("text"), self.langs)[self.langs[0]]) >= 2
         look = [{"target": self.mark(sx, lx)}]
