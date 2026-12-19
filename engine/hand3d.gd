@@ -102,6 +102,14 @@ var glove: StandardMaterial3D        # the glove's one material (black; puppet.g
 ## The glove in another colour (the hero's "gloves_colour": its skin, its sleeve).
 func set_colour(c: Color) -> void:
 	glove.albedo_color = Color(c.r * GLOVE_LIT, c.g * GLOVE_LIT, c.b * GLOVE_LIT)
+	_redraw = 2
+
+
+## THE HAND IS DRAWN ONLY WHEN IT CHANGES (a new pose, a pose on its way, another colour), two frames each time (the
+## skeleton takes its bones a frame late). Drawn every frame, the six hands of three heroes were six 3D pictures with
+## smoothing a frame for hands that stood still, and the title card stalled in a browser (the owner, 19.12: «лаги
+## жесткие на момент заставки»). The picture made last stays in the viewport's texture.
+var _redraw := 2
 
 
 ## `left`: the model of an anatomical left hand. k: the picture's scale (the sleeve rule).
@@ -119,7 +127,7 @@ func _init(left: bool, scale_k: float) -> void:
 	vp.transparent_bg = true
 	vp.own_world_3d = true
 	vp.msaa_3d = Viewport.MSAA_4X
-	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 	add_child(vp)
 	pivot = Node3D.new()
 	vp.add_child(pivot)
@@ -214,10 +222,12 @@ func _go(p: Dictionary) -> void:
 
 
 func _process(delta: float) -> void:
-	if _bt >= 1.0:
-		return
-	_bt = minf(_bt + delta / BLEND, 1.0)
-	_apply(_to if _bt >= 1.0 else _mix(_from, _to, smoothstep(0.0, 1.0, _bt)))
+	if _bt < 1.0:
+		_bt = minf(_bt + delta / BLEND, 1.0)
+		_apply(_to if _bt >= 1.0 else _mix(_from, _to, smoothstep(0.0, 1.0, _bt)))
+	if _redraw > 0:          # after the pose: a pose that began this frame is drawn this frame
+		_redraw -= 1
+		vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
 ## Two poses mixed: the turns (the short way round) and each finger's bends; the rest is the new pose's.
@@ -241,6 +251,7 @@ static func _mix(a: Dictionary, b: Dictionary, u: float) -> Dictionary:
 
 func _apply(p: Dictionary) -> void:
 	_shown = p
+	_redraw = 2
 	var roll := float(p.get("roll", 0))
 	var free: bool = bool(p.get("free", false))     # (made in «Кисть»: as made, none of the automatic turns)
 	# a thumbs up shows its curled fingers to us, the thumb on top - the classic «класс» (the owner, 28.11); only a

@@ -313,6 +313,8 @@ var focus: Focus                      # depth of field: what is sharp, what is s
 var parallax := false                 # "parallax": true: nearer layers slide faster when the camera moves
 var wrap := false                     # "wrap": true: the world is a ring (see the header)
 var board_preview := false            # --board-preview: the site's face-in-a-board look, a placeholder face
+var no_blur := false                  # --no-blur: the focus draws nothing soft (the site's live player on a computer that
+                                      # cannot keep up: every soft layer is a picture of the whole screen each frame)
 var no_clips := false                 # --no-clips: no recorded face or mouth (a shot gone through unseen, for its noises)
 
 
@@ -344,6 +346,8 @@ func _ready() -> void:
 			board_preview = true
 		elif a == "--no-clips":
 			no_clips = true
+		elif a == "--no-blur":
+			no_blur = true
 		elif a.begins_with("--live="):
 			_live_port = int(a.trim_prefix("--live="))
 		elif a.begins_with("--live-host="):
@@ -512,6 +516,7 @@ func _ready() -> void:
 	parallax = bool(spec.get("parallax", spec.has("focus")))
 	focus = Focus.new()
 	focus.setup(spec, space.far_scale, self)
+	focus.draws = not no_blur
 	if focus.on:
 		focus.manage(_back)
 		for bd: Dictionary in _backdrops:

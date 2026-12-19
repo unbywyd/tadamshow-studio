@@ -47,6 +47,8 @@ const MAX_BLUR := 36.0      # never more than this (a face is still a face)
 const SHRINKS := [1.0, 1.5, 2.0, 3.0, 4.0, 6.0]   # how much smaller a soft layer is rendered (few sizes: no churn)
 
 var on := false
+var draws := true                    # false: the focus is kept (what is sharp, the background's depth) but nothing is
+                                     # drawn soft, every layer stays in the picture as it is (the stage's --no-blur)
 var aperture := 1.0
 var back := 0.4                      # the background's depth scale
 var target: Variant = 1.0            # a hero id, "back", or a depth scale
@@ -79,7 +81,7 @@ func setup(spec: Dictionary, far_scale: float, host: Node) -> void:
 
 ## Moves the layer into a viewport of its own and shows that viewport's picture in its place.
 func manage(layer: CanvasLayer) -> void:
-	if not on or _shown.has(layer):
+	if not on or not draws or _shown.has(layer):
 		return
 	var pic: Vector2i = _host.get_viewport().get_visible_rect().size
 	var vp := SubViewport.new()
@@ -90,9 +92,7 @@ func manage(layer: CanvasLayer) -> void:
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	vp.canvas_item_default_texture_filter = Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_LINEAR
 	_host.add_child(vp)
-	# (the layer stays where it is in the tree and is only DRAWN into the viewport: moving it would take its face videos
-	#  out of the tree, and a video leaving the tree stops)
-	layer.custom_viewport = vp
+	layer.reparent(vp, false)
 	var show := CanvasLayer.new()
 	show.layer = layer.layer
 	_host.add_child(show)
@@ -107,15 +107,7 @@ func manage(layer: CanvasLayer) -> void:
 	m.shader = _shader
 	rect.material = m
 	show.add_child(rect)
-	_shown[layer] = {"vp": vp, "show": show, "rect": rect, "shrink": 1.0, "soft": true}
-
-
-## Before the stage leaves the tree: every layer is drawn into the main viewport again. A layer remembers the viewport
-## it entered the tree with and leaves through it; drawn into another one it would log an error for each layer.
-func release() -> void:
-	for layer: CanvasLayer in _shown.keys():
-		if is_instance_valid(layer) and layer.is_inside_tree():
-			layer.custom_viewport = _host.get_viewport()
+	_shown[layer] = {"vp": vp, "show": show, "rect": rect, "shrink": 1.0}
 
 
 ## A script line: { "focus": ..., "time": ... } and / or { "aperture": ..., "time": ... }
@@ -171,18 +163,6 @@ func step(dt: float, target_s: float, layers: Array, zoom_rel: float) -> void:
 			if r >= 5.0 * f:
 				shrink = f
 		var vp: SubViewport = d["vp"]
-		# a SHARP layer is drawn straight into the picture, its viewport stands. Every viewport drawn is a picture of the
-		# whole screen made and read again each frame; with a layer for every tree, cloud and hero of a ring place that
-		# was dozens a frame, and the web player stalled on them (the owner, 19.12: «лаги жесткие на момент заставки»).
-		# Below 0.6 px the shader draws the layer as it is anyway, so nothing on the screen changes.
-		var soft: bool = r >= 0.6 if not d["soft"] else r >= 0.45
-		if soft != d["soft"]:
-			d["soft"] = soft
-			layer.custom_viewport = vp if soft else _host.get_viewport()   # (Godot refuses null here)
-			vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if soft else SubViewport.UPDATE_DISABLED
-			(d["show"] as CanvasLayer).visible = soft
-		if not soft:
-			continue
 		var want := Vector2i(maxi(int(pic.x / shrink), 8), maxi(int(pic.y / shrink), 8))
 		if vp.size != want or vp.size_2d_override != pic:
 			vp.size = want

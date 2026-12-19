@@ -106,6 +106,25 @@ var _seq: Array = []         # (checks) PLAYER_SEQ: [[tick, key, shift]] pressed
 # --- the site's player (a page drives the window: see _web_commands)
 static var boot_plan: Dictionary = {}   # the playlist handed over by engine/web_boot.gd (the browser has no files)
 var web := false
+const WEB_CATCH_UP := 3      # steps of the stage a late frame may make up (the site's live player)
+## THE LIGHT WAY (the site's live player on a computer that cannot keep up; the made film never): once the film has
+## gone slower than the clock for over two seconds on end, the faces that only keep silent stand still (the one who talks
+## stays alive, and a lone silent face too: a reaction is what its shot is about), and the shots built from then on
+## draw nothing soft. A recorded face is a 768x384 video decoded by the page's one thread: three at once, as on the
+## title card, took more than half of a frame on a computer half as fast as the one the film was made on.
+## It stays for the page's life (and the page remembers it for a day: "lite" among its commands).
+var lite := false
+var _pace_at := 0            # the clock at the start of the stretch being measured (ms; 0: none)
+var _pace_n := 0             # ticks played in it
+var _pace_last := 0          # the clock at the tick before (a long gap = a stall, not slowness)
+var pace := 1.0              # the last stretch: the film's speed against the clock (1 = in time); told to the page
+const PACE_STALL := 400      # ms between ticks that is a stall
+const PACE_SKIP := 20        # ticks of a shot left out of the count
+const PACE_SLOW := 3         # slow stretches in a row (0.75 s each) that make the computer a slow one
+var _pace_k := -1            # its shot (building another one takes time that is not the film's)
+var _slow := 0               # stretches in a row that went slower than the clock
+var _live_faces: Dictionary = {}     # the heroes whose face stays alive in this shot the light way (made once a shot)
+var _live_for := -1
 var through := false         # at a shot's end: on to the next one (the whole scene), or stop there
 var _cmds: Array = []        # the page's commands not done yet (in order)
 var _cmd_done := 0           # the number ("n") of the last one done
@@ -142,6 +161,12 @@ func _ready() -> void:
 		notes_on = false              # (the page draws its own buttons and words round the picture)
 		SoundScript.page = true       # (and plays the sounds: the engine tells it which, as they happen)
 		through = bool(plan.get("through", false))
+		# A late frame is caught up by a few steps of the stage, not by eight (the engine's own limit). Where one
+		# step with its picture takes longer than 1/60 s, catching up by eight made every frame eight times as long,
+		# so the next one was late by eight again: 3-5 pictures a second for good, and the page's sound stopped and
+		# went at every one of them (the owner, 19.12: «жестко виснет… звук тык тык»). Now such a computer plays
+		# the film a little slower and evenly, and the page's sound follows its speed (live-player.tsx).
+		Engine.max_physics_steps_per_frame = WEB_CATCH_UP
 	elif mode == "play":
 		_hud()
 		_rev = _read_rev()
@@ -202,9 +227,6 @@ func _load_audio() -> void:
 ## The next shot on the stage: the old one goes, the new one is ready at once (its pictures are read now).
 func _shot(i: int) -> void:
 	if stage != null:
-		var fo: Variant = stage.get("focus")
-		if fo != null:
-			fo.release()
 		remove_child(stage)
 		stage.queue_free()
 		stage = null
@@ -403,6 +425,7 @@ func _play_tick() -> void:
 			while _acc >= 1.0 and not paused:
 				_acc -= 1.0
 				_one_step()
+		_pace()
 		_sync_faces(false)
 		_web_tell()
 		return
@@ -470,6 +493,68 @@ func _sync_sound() -> void:
 		audio.stop()
 
 
+## Does the film keep up with the clock? Measured over stretches of 0.75 s of playing inside one shot; three slow ones
+## in a row (under 0.85 of the clock) and the player goes the light way.
+func _pace() -> void:
+	var now := Time.get_ticks_msec()
+	var gap := now - _pace_last
+	_pace_last = now
+	# only a film that goes on: a pause, the end, a new shot (it is being built) and a single long stall (a hidden
+	# tab, a file that came, the browser busy with something else) start the count again. The light way is for a
+	# computer that is too slow ALL the time, never for one stumble.
+	if paused or _at_end or stage == null or _pace_k != k or gap > PACE_STALL:
+		_pace_k = k
+		_pace_at = 0
+		_pace_n = 0
+		if paused or _at_end or stage == null:
+			_slow = 0
+		return
+	if _pace_at == 0:
+		_pace_n += 1
+		if _pace_n > PACE_SKIP:      # the shot's first moments are not counted: faces and sounds are still starting
+			_pace_at = now
+			_pace_n = 0
+		return
+	_pace_n += 1                     # one tick = 1/60 s of the film at the speed asked for
+	if now - _pace_at < 750:
+		return
+	pace = (_pace_n / 60.0) / ((now - _pace_at) / 1000.0)
+	_slow = _slow + 1 if pace < 0.85 else 0
+	_pace_at = now
+	_pace_n = 0
+	if _slow >= PACE_SLOW:
+		_go_lite("the film went at %.2f of the clock" % pace)
+
+
+func _go_lite(why: String) -> void:
+	if lite:
+		return
+	lite = true
+	var args: Array = (plan.get("stage_args", []) as Array).duplicate()
+	if not args.has("--no-blur"):
+		args.append("--no-blur")
+	plan["stage_args"] = args
+	print("PLAYER light: %s" % why)
+
+
+## The light way: is this hero's face alive in the shot? The one who talks (the scene's "sound": true); with nobody
+## talking, a face that is the only recorded one.
+func _face_live(id: String) -> bool:
+	if _live_for != k or _live_faces.is_empty():
+		_live_for = k
+		_live_faces = {"": true}
+		var talk: Array = []
+		var all: Array = []
+		for ad: Variant in stage.spec.get("actors", []):
+			if ad is Dictionary and str(ad.get("clip", "")) != "":
+				all.append(str(ad.get("id", "")))
+				if bool(ad.get("sound", false)):
+					talk.append(str(ad.get("id", "")))
+		for who: String in (talk if not talk.is_empty() else (all if all.size() <= 1 else [])):
+			_live_faces[who] = true
+	return _live_faces.has(id)
+
+
 ## The recorded faces (a clip plays on its own clock) follow the stage's: the clip's second is the shot's second,
 ## paused with the player, as slow as it. Jumping round a shot, building one played up to a step unseen, a pause or
 ## another speed set them on that second (`force`); while playing only a clip gone off by more than a little is.
@@ -490,10 +575,21 @@ func _sync_faces(force: bool) -> void:
 			# (on the site the page plays the words: the frame may not sound before a tap in it, so it never does)
 			if web:
 				p.volume_db = -80.0
-			if force or absf(p.stream_position - want) > 0.12:
+			# A clip that has run AHEAD of the stage waits for it; only one left behind, or far off, is set on its
+			# second. A computer that cannot keep up plays the film slower than the clock, so every clip ran ahead and
+			# was set back three times a second, and setting a clip costs more than playing it: three faces on the
+			# title card and the player stood (the owner, 19.12: «жестко виснет»).
+			var off: float = p.stream_position - want
+			var ahead := false
+			# (the light way: a silent face stands, once its first pictures are there - a clip stopped before them is
+			# an empty hole in the head)
+			var still: bool = lite and p.stream_position >= 0.2 and not _face_live(id)
+			if force or (not still and (off < -0.12 or off > 1.0)):
 				p.stream_position = want
+			elif off > 0.04:
+				ahead = true
 			# (past its end the clip stays paused on its last frame, as VideoHead.hold_end leaves it)
-			p.paused = paused or t >= end
+			p.paused = paused or t >= end or ahead or still
 
 
 func _publish_soon() -> void:
@@ -989,9 +1085,11 @@ func _lay_over(t: float) -> void:
 ##   "loop": true | false, "speed": 1 | 0.5 | 0.25
 ##   "go": [shot index, step]        stand there ("fresh": true builds it again even where it stands)
 ##   "play": true | false            play on / hold
+##   "lite": true                    the light way from the start (the page saw this computer take it not long ago)
 ## What the window does is told back in window.tadamNow (only when it changes):
 ##   {"n", "k": the shot, "step", "steps": the shot's, "paused", "end": stopped at the end of a shot, "busy": files
-##    coming down, "error": a file that would not come}
+##    coming down, "error": a file that would not come, "lite": the light way taken (see `lite`),
+##    "pace": the film against the clock over the last stretch (1 = in time; the page's «#diag» line shows it)}
 func _web_commands() -> void:
 	if _fetching > 0:
 		return
@@ -1025,6 +1123,8 @@ func _web_commands() -> void:
 			through = bool(c["through"])
 		if c.has("loop"):
 			loop_shot = bool(c["loop"])
+		if bool(c.get("lite", false)):
+			_go_lite("the page remembers it")
 		if c.has("speed"):
 			speed = clampf(float(c["speed"]), 0.1, 2.0)
 			_acc = 0.0
@@ -1147,7 +1247,7 @@ func _web_tell() -> void:
 	if stage == null:
 		return
 	var now := {"n": _cmd_done, "k": k, "step": int(stage.step_no), "steps": _steps_of(k), "paused": paused,
-		"end": _at_end, "busy": _fetching > 0, "error": _fetch_failed}
+		"end": _at_end, "busy": _fetching > 0, "error": _fetch_failed, "lite": lite, "pace": snappedf(pace, 0.01)}
 	var s := JSON.stringify(now)
 	if s != _told:
 		_told = s
