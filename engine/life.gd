@@ -14,6 +14,17 @@ extends RefCounted
 ##            "flicker": 0.3 (how much it wavers), "rate": 6, "on": piece id (it moves with that piece) - fire, a lamp,
 ##            windows, stars
 ##   blink    a piece goes out for a moment now and then: "piece", "every": 4.0, "for": 0.15 - eyes in the dark, a light
+##   path     a piece GOES somewhere and back, now and then: a hare hops across the clearing, a bird flies over
+##            "piece", "points": [[x, y], ...] (shares of the world: where its FOOT is, the middle of its bottom edge;
+##            it starts at the first), "speed": 0.25 (world HEIGHTS a second), "pause": 4.0 (seconds it stays at an
+##            end), "mode": "loop" (there, then from the start again) | "back" (there and back) | "once" (there, and
+##            stays), "start": 0.0 (seconds before it first sets off), "hide": true (not seen while it waits: it has
+##            gone), "face": 1 (its drawing looks right; -1 left): it is mirrored when it goes the other way.
+##            A piece with FRAMES (tadam set alive) plays them only on the way, frame 1 while it waits.
+##            "sizes": [1.0, ...] (one per point, the piece's size there; between points it grows or shrinks: a hare
+##            that runs up from far away small and comes near big - the studio's two frames «откуда» / «куда»).
+##            It keeps its piece's depth on the way (its size and its place among the heroes): keep the points near
+##            the piece's own ground line.
 ##   particles "type": smoke | steam | dust | fireflies | rain | snow | leaves | sparks, "at" (a point it comes from) or
 ##            "rect" (a place it fills), "amount", "color", "size" (share of the world width)
 ##   ripple   the picture wavers inside "rect": "amp": 0.003, "speed": 1.0               - water, heat over a stove
@@ -52,16 +63,19 @@ func setup(specs: Array, world_size: Vector2, pieces: Dictionary, back: CanvasLa
 			parent = l
 		var e := {"kind": kind, "spec": spec}
 		match kind:
-			"sway", "bob", "spin", "drift", "blink":
+			"sway", "bob", "spin", "drift", "blink", "path":
 				var pc: Variant = pieces.get(spec.get("piece", ""), null)
 				if pc == null:
 					warnings.append("life: %s needs a piece, there is no '%s'" % [kind, spec.get("piece", "")])
 					continue
 				e["piece"] = pc
 				var r: Rect2 = pc["rect"]
-				var pv: Array = spec.get("pivot", [0.5, 0.0] if kind == "sway" else [0.5, 0.5])
+				var pv: Array = spec.get("pivot", [0.5, 0.0] if kind == "sway" else [0.5, 1.0] if kind == "path" else [0.5, 0.5])
 				_repivot(pc, r.position + r.size * Vector2(float(pv[0]), float(pv[1])))
 				e["home"] = (pc["holder"] as Node2D).position
+				if kind == "path" and not _path_setup(e, spec):
+					warnings.append("life: path of '%s' needs \"points\": two places or more" % spec.get("piece", ""))
+					continue
 			"glow":
 				var s := Sprite2D.new()
 				s.texture = _soft_texture()
@@ -162,6 +176,8 @@ func step(n: int) -> void:
 				var half: float = 0.5 * (e["piece"]["rect"] as Rect2).size.x
 				var x: float = fposmod(e["home"].x + half + float(spec.get("speed", 0.01)) * world.x * t, world.x + 2.0 * half) - half
 				h2.position = Vector2(x, e["home"].y)
+			"path":
+				_path_step(e, spec, t)
 			"blink":
 				var every: float = float(spec.get("every", 4.0))
 				var u: float = fposmod(t + ph * every, every)
@@ -213,6 +229,102 @@ func _rect(spec: Dictionary) -> Rect2:
 
 
 ## The piece turns about `pivot` (world px) from now on: its holder stands there, the picture keeps its place.
+## A path made ready: its places in pixels, the length to each, the time of one way.
+func _path_setup(e: Dictionary, spec: Dictionary) -> bool:
+	var raw: Variant = spec.get("points", [])
+	if not (raw is Array) or (raw as Array).size() < 2:
+		return false
+	var pts: Array = []
+	var along: Array = [0.0]
+	for v: Variant in raw:
+		if not (v is Array) or (v as Array).size() < 2:
+			return false
+		var p := Vector2(float(v[0]) * world.x, float(v[1]) * world.y)
+		if not pts.is_empty():
+			along.append(float(along[-1]) + p.distance_to(pts[-1]))
+		pts.append(p)
+	if float(along[-1]) <= 0.0:
+		return false
+	e["pts"] = pts
+	e["along"] = along
+	var sz: Variant = spec.get("sizes", [])
+	var sizes: Array = []
+	for i in pts.size():
+		sizes.append(clampf(float(sz[i]), 0.05, 10.0) if sz is Array and i < (sz as Array).size() else 1.0)
+	e["sizes"] = sizes
+	var h0: Node2D = e["piece"]["holder"]
+	e["base"] = Vector2(absf(h0.scale.x), h0.scale.y)
+	e["way"] = float(along[-1]) / maxf(float(spec.get("speed", 0.25)) * world.y, 1.0)     # seconds of one way
+	e["dir"] = 1.0
+	return true
+
+
+## Where a path's piece is after `t` seconds: everything from the time, nothing kept from one step to the next but
+## the way it last looked (so that it still looks that way while it waits).
+func _path_step(e: Dictionary, spec: Dictionary, t: float) -> void:
+	var way: float = e["way"]
+	var pause: float = maxf(float(spec.get("pause", 4.0)), 0.0)
+	var mode: String = str(spec.get("mode", "loop"))
+	var period: float = (way + pause) * (2.0 if mode == "back" else 1.0)
+	var u: float = t - float(spec.get("start", 0.0)) + float(spec.get("phase", 0.0)) * period
+	var s := 0.0                         # the share of the way gone, 0..1
+	var going := false
+	var back := false
+	var moving_for := 0.0                # seconds on the way this time (the frames go by it)
+	if u < 0.0:
+		s = 0.0
+	elif mode == "once":
+		s = minf(u / way, 1.0)
+		going = u < way
+		moving_for = u
+	else:
+		var v: float = fposmod(u, period)
+		if v < way:
+			s = v / way
+			going = true
+			moving_for = v
+		elif v < way + pause:
+			s = 1.0
+		elif mode == "back" and v < 2.0 * way + pause:
+			s = 1.0 - (v - way - pause) / way
+			going = true
+			back = true
+			moving_for = v - way - pause
+		else:
+			s = 0.0
+	var pts: Array = e["pts"]
+	var along: Array = e["along"]
+	var d: float = s * float(along[-1])
+	var k := 1
+	while k < along.size() - 1 and float(along[k]) < d:
+		k += 1
+	var a: Vector2 = pts[k - 1]
+	var b: Vector2 = pts[k]
+	var seg: float = float(along[k]) - float(along[k - 1])
+	var f: float = clampf((d - float(along[k - 1])) / maxf(seg, 0.001), 0.0, 1.0)
+	var at: Vector2 = a.lerp(b, f)
+	var sizes: Array = e["sizes"]
+	var size: float = lerpf(float(sizes[k - 1]), float(sizes[k]), f)
+	var base: Vector2 = e["base"]
+	if going:
+		var dx: float = (b.x - a.x) * (-1.0 if back else 1.0)
+		# ("turn": false - a thing, not a creature: the moon, a desk goes left without being mirrored)
+		if absf(dx) > 0.5 and bool(spec.get("turn", true)):
+			e["dir"] = signf(dx)
+	var h: Node2D = e["piece"]["holder"]
+	h.position = at
+	h.scale = Vector2(float(e["dir"]) * float(spec.get("face", 1.0)) * base.x * size, base.y * size)
+	h.visible = going or not bool(spec.get("hide", false))
+	var reel: Variant = e["piece"].get("reel")
+	if reel != null:
+		reel.speed = 0.0                   # (the stage steps every reel; this one goes by the path's own clock)
+		reel.time = moving_for if going else 0.0
+		if going:
+			reel.show()
+		else:
+			reel.show_rest()               # (waiting: it stands, not a frame caught mid-step)
+
+
 static func _repivot(pc: Dictionary, pivot: Vector2) -> void:
 	var h: Node2D = pc["holder"]
 	var s: Sprite2D = pc["sprite"]

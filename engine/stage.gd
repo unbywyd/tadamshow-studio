@@ -2659,8 +2659,17 @@ func _camera_goal() -> Array:
 	var l := _cam_line
 	var roll: float = deg_to_rad(float(l.get("roll", 0.0)))
 	if l.has("zoom") or l.has("x") or l.has("y"):
-		return [Vector2(world.x * float(l.get("x", 0.5)), world.y * float(l.get("y", 0.5))),
-				camera.widest() * float(l.get("zoom", 1.0)), roll]
+		var c := Vector2(world.x * float(l.get("x", 0.5)), world.y * float(l.get("y", 0.5)))
+		# "follow": a thing of the place the window goes with (the moon going down, a cat crossing the room): the window
+		# keeps the place it has on the thing, as far as the thing has gone from where it was drawn (engine/life.gd moves it)
+		var fid: String = str(l.get("follow", ""))
+		if fid != "" and _piece_nodes.has(fid):
+			var pn: Dictionary = _piece_nodes[fid]
+			var r: Rect2 = pn["rect"]
+			var h: Node2D = pn["holder"]
+			var gone: Vector2 = h.transform * ((pn["sprite"] as Sprite2D).position + 0.5 * r.size) - r.get_center()
+			return [c + gone, camera.widest() * float(l.get("zoom", 1.0)), roll, gone, fid]
+		return [c, camera.widest() * float(l.get("zoom", 1.0)), roll]
 	var who: Array = []
 	var on: Variant = l.get("on", [])
 	for id: String in (on if on is Array else [str(on)]):

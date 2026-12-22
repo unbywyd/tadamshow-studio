@@ -8,6 +8,8 @@ extends RefCounted
 ##     mode    "loop" 1 2 3 4 1 2 ... (default) · "pingpong" 1 2 3 4 3 2 1 ... · "once" up to the last and stays
 ##     offset  the share of the round it starts at (0..1), so that two drawings do not tick together
 ##     order   instead of mode: its own order with holds, e.g. a blink [1, 1, 1, 1, 1, 1, 1, 2, 3, 2]
+##     rest    true: skirt.rest.png (the same size) is how it stands still - a creature waiting on its way
+##             (engine/life.gd "path") shows it instead of a frame caught mid-step
 ## Nothing is random and nothing depends on the frame rate: the frame shown is a function of the time played
 ## (steps of 1/60 s, times the speed), so a scene films the same frame for frame and a seek lands on the same one.
 
@@ -80,6 +82,12 @@ class Reel:
 	var time := 0.0               # seconds played (times the speed)
 	var speed := 1.0              # 1 = as its record says, 0 = stands still
 	var now := 0                  # the frame shown, from 0
+	var rest: Texture2D = null    # how it stands still (the record's "rest"), or null
+
+	## Stand still: the rest drawing (or the first frame when it has none).
+	func show_rest() -> void:
+		now = -1
+		sprite.texture = rest if rest != null else textures[0]
 
 	func step(dt: float) -> void:
 		time += dt * speed
@@ -120,5 +128,13 @@ static func reel(sprite: Sprite2D, path: String, first: Image, def: Variant) -> 
 	r.textures = [sprite.texture]
 	for im: Image in images:
 		r.textures.append(ImageTexture.create_from_image(im))
+	if def is Dictionary and def.get("rest", false) == true:
+		var rp: String = "%s.rest.%s" % [path.get_basename(), path.get_extension()]
+		var rpath: String = ProjectSettings.globalize_path(rp) if rp.begins_with("res://") else rp
+		var ri: Image = Image.load_from_file(rpath) if FileAccess.file_exists(rpath) else null
+		if ri != null and ri.get_size() == first.get_size():
+			r.rest = ImageTexture.create_from_image(ri)
+		else:
+			push_warning("frames: no %s of the first frame's size, it stands still on its first frame" % rp)
 	r.show()
 	return r

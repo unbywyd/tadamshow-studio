@@ -16,6 +16,7 @@ extends RefCounted
 ##   { "camera": "two", "on": ["loaf", "granny"] }   both heroes in the picture
 ##   "time": 0.8   seconds the move takes (a slow push in: 3; 0 = a cut). The camera stays on a hero that walks.
 ##   "x", "y" (shares of the world), "zoom" (times the widest): an exact window instead of a hero
+##   "follow": "moon"   with "x", "y": the window goes with that thing of the place as it moves (stage.gd)
 ##   "roll": degrees the camera is tilted (an uneasy moment)
 ##   { "camera": "shake", "power": 1.0, "time": 0.4 }   a jolt (a blow, a fright), on top of whatever it shows
 
@@ -44,6 +45,8 @@ var loose := 1.0                    # (the master's look: this much wider than t
 ## never stops at the sides, it goes the short way round to where it is sent (over the seam too), and its middle is
 ## kept within [0, world.x) (the stage draws the ring again on both sides; docs/environment-tz.md).
 var wrap := false
+var _with := ""                     # the thing the window goes with now (the goal's 5th), and how far it had gone
+var _gone := Vector2.ZERO
 const FOLLOW := 0.18                 # seconds the camera lags behind a hero that moves (after its move is over)
 
 
@@ -65,17 +68,29 @@ func shake(power: float, time: float) -> void:
 	_shake_t = 0.0
 
 
-## One step towards the goal [center, zoom, roll] (world px, picture px per world px, radians).
+## One step towards the goal [center, zoom, roll] (world px, picture px per world px, radians). With a thing to go with:
+## [.., how far the thing has gone, its id] - the window is carried by the thing's own steps, a move under way too, so the
+## thing keeps its place in the picture while the camera comes closer (without it a fast one ran out of the picture).
 func step(dt: float, goal: Array) -> void:
 	var g := _clamp(goal[0], goal[1])
 	var want_c: Vector2 = g[0]
+	var want_z: float = g[1]
+	var want_r: float = goal[2]
+	var fid: String = str(goal[4]) if goal.size() > 4 else ""
+	if fid != "":
+		if started and fid == _with:
+			# (as far as the window itself may go: at the edge of the picture it stands, the thing goes on)
+			var by: Vector2 = (g[0] as Vector2) - (_clamp((goal[0] as Vector2) - (goal[3] as Vector2) + _gone, goal[1])[0] as Vector2)
+			center += by
+			if not _from.is_empty():
+				_from["center"] = (_from["center"] as Vector2) + by
+		_gone = goal[3]
+	_with = fid
 	if wrap and started:
 		# (the short way round: the goal as near as it is to where the camera starts from)
 		var moving: bool = _dur > 0.0 and _t + dt < _dur and not _from.is_empty()
 		var ref: float = (_from["center"] as Vector2).x if moving else center.x
 		want_c.x = ref + wrapf(want_c.x - ref, -world.x * 0.5, world.x * 0.5)
-	var want_z: float = g[1]
-	var want_r: float = goal[2]
 	if not started:
 		started = true
 		center = want_c
